@@ -56,11 +56,16 @@ const state = {
   stableStreak: 0,
   tally: { lot1: 0, lot2: 0, lot3: 0 },
   loopRunning: false,
-  audioCtx: null
+  audioCtx: null,
+  lastUniformity: 80,
+  piSocket: null,
+  piConnected: false,
+  lastSentLotTs: 0
 };
 
 // DOM elements
 const els = {
+  appShell: document.getElementById('appShell'),
   video: document.getElementById('video'),
   uploadedImage: document.getElementById('uploadedImage'),
   overlayCanvas: document.getElementById('overlayCanvas'),
@@ -87,6 +92,7 @@ const els = {
   fileInput: document.getElementById('fileInput'),
   sorterPanel: document.getElementById('sorterPanel'),
   instantPanel: document.getElementById('instantPanel'),
+  simPanel: document.getElementById('simPanel'),
   lotGrid: document.getElementById('lotGrid'),
   btnCountCurrent: document.getElementById('btnCountCurrent'),
   tallyReadout: document.getElementById('tallyReadout'),
@@ -97,7 +103,11 @@ const els = {
   cocoStatusBadge: document.getElementById('cocoStatusBadge'),
   detectedObjectsList: document.getElementById('detectedObjectsList'),
   imagenetPredictions: document.getElementById('imagenetPredictions'),
-  toast: document.getElementById('toast')
+  toast: document.getElementById('toast'),
+  piWsUrl: document.getElementById('piWsUrl'),
+  btnPiConnect: document.getElementById('btnPiConnect'),
+  piBridgeDot: document.getElementById('piBridgeDot'),
+  piBridgeStatus: document.getElementById('piBridgeStatus')
 };
 
 const overlayCtx = els.overlayCanvas.getContext('2d');
@@ -293,6 +303,7 @@ function updateCropCanvasAndMetrics(source) {
   const meanDist = diffSum / count;
   // Map color variance into an intuitive 0-100% uniformity score
   const uniformity = Math.max(0, Math.min(100, Math.round(100 - (meanDist / 115) * 100)));
+  state.lastUniformity = uniformity;
 
   els.colorSwatch.style.background = `rgb(${Math.round(rAvg)}, ${Math.round(gAvg)}, ${Math.round(bAvg)})`;
   els.surfaceMetrics.textContent = `Uniformity ${uniformity}%`;
@@ -308,6 +319,7 @@ function captureSample(classId) {
   state.classifier.addExample(activation, classId);
   activation.dispose();
   updateSampleCounts();
+  sendPiCommand({ cmd: 'train_sample', lot: classId, ts: Date.now() });
 }
 
 async function runSorterStep() {
@@ -349,7 +361,7 @@ async function runSorterStep() {
     setVerdictUI(winnerCls.tag, winnerCls.desc, `${Math.round(winnerConf * 100)}%`, winnerCls.css);
     state.lastPrediction = winnerId;
 
-    // Stability trigger for subtle haptic/audio feedback when lot changes cleanly
+    // Stability trigger for subtle haptic/audio feedback + optional Raspberry Pi gate command
     if (winnerId === state.stableLotId) {
       state.stableStreak++;
     } else {
@@ -358,6 +370,17 @@ async function runSorterStep() {
     }
     if (state.stableStreak === 4 && winnerId !== 'empty') {
       playFeedbackTone(winnerId);
+      const now = Date.now();
+      if (state.piConnected && now - state.lastSentLotTs > 700) {
+        state.lastSentLotTs = now;
+        sendPiCommand({
+          cmd: 'sort',
+          lot: winnerId,
+          confidence: Number(winnerConf.toFixed(3)),
+          uniformity: state.lastUniformity,
+          ts: now
+        });
+      }
     }
   } else {
     setVerdictUI('UNSURE', 'Add more angles or hold steady', `${Math.round(winnerConf * 100)}%`, '');
@@ -468,18 +491,19 @@ async function runInstantStep() {
 async function inferenceLoop() {
   if (!state.loopRunning) return;
   try {
-    if (!state.paused) {
+    if (!state.paused && state.mode !== 'sim') {
       if (state.mode === 'sorter') {
         overlayCtx.clearRect(0, 0, els.overlayCanvas.width, els.overlayCanvas.height);
         await runSorterStep();
-      } else {
+      } else if (state.mode === 'instant') {
         await runInstantStep();
       }
     }
   } catch (err) {
     console.warn('Inference step warning:', err);
   }
-  setTimeout(() => requestAnimationFrame(inferenceLoop), state.mode === 'instant' ? 140 : 90);
+  const delay = state.mode === 'sim' ? 400 : state.mode === 'instant' ? 140 : 90;
+  setTimeout(() => requestAnimationFrame(inferenceLoop), delay);
 }
 
 async function ensureCocoLoaded() {
@@ -593,23 +617,160 @@ function applyPreset(presetKey, announce = true) {
   if (announce) showToast(`Preset switched: ${presetKey}`);
 }
 
+/* Raspberry Pi Hardware WebSocket Bridge */
+function updatePiBridgeUI(status, connected) {
+  state.piConnected = connected;
+  if (els.piBridgeDot) els.piBridgeDot.classList.toggle('connected', connected);
+  if (els.piBridgeStatus) els.piBridgeStatus.textContent = status;
+  if (els.btnPiConnect) els.btnPiConnect.textContent = connected ? 'Disconnect' : 'Connect Pi';
+  document.querySelectorAll('[data-pi-test]').forEach((btn) => {
+    btn.disabled = !connected;
+  });
+}
+
+function sendPiCommand(payload) {
+  if (!state.piSocket || state.piSocket.readyState !== WebSocket.OPEN) return false;
+  try {
+    state.piSocket.send(JSON.stringify(payload));
+    return true;
+  } catch (err) {
+    console.warn('Pi WS send failed:', err);
+    return false;
+  }
+}
+
+function disconnectPiBridge() {
+  if (state.piSocket) {
+    try {
+      state.piSocket.close();
+    } catch (_) {
+      // ignore
+    }
+    state.piSocket = null;
+  }
+  updatePiBridgeUI('Disconnected (Optional)', false);
+}
+
+function connectPiBridge() {
+  if (state.piConnected) {
+    disconnectPiBridge();
+    showToast('Disconnected from Raspberry Pi');
+    return;
+  }
+  const url = (els.piWsUrl?.value || '').trim();
+  if (!/^wss?:\/\/.+/.test(url)) {
+    showToast('Enter a valid ws:// or wss:// Raspberry Pi URL');
+    return;
+  }
+  updatePiBridgeUI('Connecting…', false);
+  try {
+    const ws = new WebSocket(url);
+    state.piSocket = ws;
+    ws.onopen = () => {
+      updatePiBridgeUI(`Connected (${url})`, true);
+      showToast('Raspberry Pi sorter connected');
+      sendPiCommand({ cmd: 'hello', client: 'leaf-sorter-web', ts: Date.now() });
+    };
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.event === 'ir_trigger' && state.mode === 'sorter' && state.lastPrediction) {
+          sendPiCommand({
+            cmd: 'sort',
+            lot: state.lastPrediction,
+            confidence: 0.9,
+            uniformity: state.lastUniformity,
+            ts: Date.now()
+          });
+        }
+      } catch (_) {
+        // ignore non-json
+      }
+    };
+    ws.onerror = () => {
+      updatePiBridgeUI('Connection failed — check Pi server & LAN', false);
+      showToast('Could not reach Raspberry Pi WebSocket');
+    };
+    ws.onclose = () => {
+      state.piSocket = null;
+      updatePiBridgeUI('Disconnected (Optional)', false);
+    };
+  } catch (err) {
+    updatePiBridgeUI('Blocked (HTTPS page needs localhost or wss://)', false);
+    showToast('WebSocket blocked — use ws://localhost:8765 on Pi or wss://');
+  }
+}
+
+function switchMode(mode) {
+  if (!['sorter', 'instant', 'sim'].includes(mode)) return;
+  state.mode = mode;
+
+  const tabs = Array.from(document.querySelectorAll('.mode-tab'));
+  tabs.forEach((t) => {
+    const isSelected = t.dataset.mode === mode;
+    t.classList.toggle('active', isSelected);
+    t.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+    t.setAttribute('tabindex', isSelected ? '0' : '-1');
+  });
+
+  const isSim = mode === 'sim';
+  if (els.appShell) els.appShell.classList.toggle('sim-wide', isSim);
+  els.cameraStage.classList.toggle('hidden', isSim);
+  els.sorterPanel.classList.toggle('hidden', mode !== 'sorter');
+  els.instantPanel.classList.toggle('hidden', mode !== 'instant');
+  if (els.simPanel) els.simPanel.classList.toggle('hidden', !isSim);
+  els.reticle.classList.toggle('hidden', mode !== 'sorter');
+
+  if (isSim) {
+    els.httpsWarning.classList.add('hidden');
+  } else if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+    els.httpsWarning.classList.remove('hidden');
+  }
+
+  if (mode === 'instant') {
+    ensureCocoLoaded();
+  } else {
+    overlayCtx.clearRect(0, 0, els.overlayCanvas.width, els.overlayCanvas.height);
+  }
+
+  window.dispatchEvent(new CustomEvent('leafsort:modechange', { detail: { mode } }));
+}
+
+window.LeafSortApp = {
+  showToast,
+  switchMode,
+  sendPiCommand,
+  getClasses: () => state.classes
+};
+
 function wireEvents() {
-  // Mode tabs
-  document.querySelectorAll('.mode-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      const mode = tab.dataset.mode;
-      state.mode = mode;
-      document.querySelectorAll('.mode-tab').forEach((t) => {
-        t.classList.toggle('active', t === tab);
-        t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
-      });
-      els.sorterPanel.classList.toggle('hidden', mode !== 'sorter');
-      els.instantPanel.classList.toggle('hidden', mode !== 'instant');
-      els.reticle.classList.toggle('hidden', mode !== 'sorter');
-      if (mode === 'instant') {
-        ensureCocoLoaded();
-      } else {
-        overlayCtx.clearRect(0, 0, els.overlayCanvas.width, els.overlayCanvas.height);
+  // Mode tabs (click + roving ArrowLeft/ArrowRight/Home/End keyboard navigation)
+  const modeTabs = Array.from(document.querySelectorAll('.mode-tab'));
+  modeTabs.forEach((tab, idx) => {
+    tab.addEventListener('click', () => switchMode(tab.dataset.mode));
+    tab.addEventListener('keydown', (e) => {
+      let nextIdx = null;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % modeTabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + modeTabs.length) % modeTabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = modeTabs.length - 1;
+      if (nextIdx !== null) {
+        e.preventDefault();
+        modeTabs[nextIdx].focus();
+        switchMode(modeTabs[nextIdx].dataset.mode);
+      }
+    });
+  });
+
+  // Pi Hardware Bridge controls in Tab 1
+  if (els.btnPiConnect) {
+    els.btnPiConnect.addEventListener('click', connectPiBridge);
+  }
+  document.querySelectorAll('[data-pi-test]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const lot = btn.dataset.piTest;
+      if (sendPiCommand({ cmd: 'sort', lot, confidence: 0.99, uniformity: 95, manual_test: true, ts: Date.now() })) {
+        showToast(`Sent test trigger for ${lot.toUpperCase()} to Pi`);
       }
     });
   });
@@ -778,39 +939,54 @@ function wireEvents() {
 }
 
 async function init() {
-  if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+  const startInSim = location.hash === '#sim';
+  if (!startInSim && !window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
     els.httpsWarning.classList.remove('hidden');
   }
 
   renderLotCards();
   wireEvents();
 
-  // Start camera & load AI models in parallel
-  const cameraPromise = startCamera();
+  if (startInSim) {
+    switchMode('sim');
+  }
+
+  // Start camera (unless starting directly in 3D sim) & load AI models in parallel
+  const cameraPromise = startInSim ? Promise.resolve() : startCamera();
+
+  window.addEventListener('leafsort:modechange', (e) => {
+    if (e.detail?.mode !== 'sim' && !state.stream && !state.usingUploadedPhoto) {
+      startCamera();
+    }
+  });
 
   try {
     els.statusText.textContent = 'Loading MobileNet v2…';
-    await tf.ready();
-    state.classifier = knnClassifier.create();
-    state.mobilenetModel = await mobilenet.load({ version: 2, alpha: 1.0 });
+    if (typeof tf !== 'undefined' && typeof mobilenet !== 'undefined' && typeof knnClassifier !== 'undefined') {
+      await tf.ready();
+      state.classifier = knnClassifier.create();
+      state.mobilenetModel = await mobilenet.load({ version: 2, alpha: 1.0 });
 
-    // Restore saved model if present
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      try {
-        loadSerializedClassifier(JSON.parse(saved));
-        showToast('Restored saved model');
-      } catch (_) {
-        localStorage.removeItem(STORAGE_KEY);
+      // Restore saved model if present
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        try {
+          loadSerializedClassifier(JSON.parse(saved));
+          if (!startInSim) showToast('Restored saved model');
+        } catch (_) {
+          localStorage.removeItem(STORAGE_KEY);
+        }
       }
-    }
 
-    els.modelStatusDot.classList.add('ready');
-    els.statusText.textContent = `On-device AI ready (${tf.getBackend()})`;
+      els.modelStatusDot.classList.add('ready');
+      els.statusText.textContent = `On-device AI ready (${tf.getBackend()})`;
+    } else {
+      els.statusText.textContent = '3D Lab Ready (TF.js offline)';
+    }
   } catch (err) {
     console.error('Model load failed:', err);
     els.modelStatusDot.classList.add('error');
-    els.statusText.textContent = 'Model failed to load (check internet)';
+    els.statusText.textContent = 'Model offline — 3D Sorter & Pi still available';
     els.loadingMessage.textContent = 'Could not download TensorFlow.js model. Check internet connection and reload.';
     return;
   }

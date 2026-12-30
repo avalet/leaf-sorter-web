@@ -2,21 +2,33 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0d1117" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>LeafSort Vision — Mobile Object &amp; Lot Recognizer</title>
+  <meta name="description" content="LeafSort Vision — Mobile on-device AI tobacco leaf grading, 3D automated conveyor sorting simulator, Raspberry Pi wiring diagram, hardware BOM, and live Python controller." />
+  <title>LeafSort Vision — AI Leaf Recognizer &amp; 3D Sorter Lab</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b0f14'/><path d='M7 22C7 12 15 6 25 6c0 10-6 18-16 18' fill='%2310b981'/><path d='M8 23L22 9' stroke='%23042f2e' stroke-width='2.2' stroke-linecap='round'/></svg>" />
   <link rel="stylesheet" href="./styles.css" />
+  <!-- Import Map for Three.js (loaded lazily only when the 3D Sorter & Pi tab opens) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
   <!-- TensorFlow.js & Pre-trained Models (run 100% on-device in browser) -->
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/knn-classifier@1.2.6/dist/knn-classifier.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js" defer></script>
   <script src="./app.js" defer></script>
+  <script type="module" src="./sim-controller.js"></script>
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell" id="appShell">
     <!-- Top Header -->
     <header class="top-bar">
       <div class="brand">
@@ -28,8 +40,8 @@
       </div>
 
       <div class="header-actions">
-        <button class="icon-btn" id="btnFlipCamera" title="Switch Front / Back Camera" aria-label="Switch camera">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="icon-btn" id="btnFlipCamera" title="Switch Front / Back Camera" aria-label="Switch camera">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>
             <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/>
             <circle cx="12" cy="12" r="3"/>
@@ -37,20 +49,20 @@
             <path d="m6 2 3 3-3 3"/>
           </svg>
         </button>
-        <button class="icon-btn" id="btnTorch" title="Toggle Flashlight" aria-label="Toggle flashlight" disabled>
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="icon-btn" id="btnTorch" title="Toggle Flashlight" aria-label="Toggle flashlight" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
           </svg>
         </button>
-        <button class="icon-btn" id="btnSound" title="Audio & Haptic Feedback" aria-label="Toggle sound feedback">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="icon-btn" id="btnSound" title="Audio &amp; Haptic Feedback" aria-label="Toggle sound feedback">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
             <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
           </svg>
         </button>
-        <button class="icon-btn" id="btnShare" title="Share / Copy App Link" aria-label="Share app link">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="icon-btn" id="btnShare" title="Share / Copy App Link" aria-label="Share app link">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="18" cy="5" r="3"/>
             <circle cx="6" cy="12" r="3"/>
             <circle cx="18" cy="19" r="3"/>
@@ -62,133 +74,465 @@
     </header>
 
     <!-- Mode Switcher -->
-    <nav class="mode-tabs" role="tablist">
-      <button class="mode-tab active" data-mode="sorter" role="tab" aria-selected="true">
-        Lot 1 / 2 / 3 Sorter
+    <nav class="mode-tabs" role="tablist" aria-label="Workspace modes">
+      <button type="button" class="mode-tab active" id="tab-sorter" data-mode="sorter" role="tab" aria-selected="true" tabindex="0">
+        Lot 1/2/3 Sorter
       </button>
-      <button class="mode-tab" data-mode="instant" role="tab" aria-selected="false">
-        Instant Scan (Zero Training)
+      <button type="button" class="mode-tab" id="tab-instant" data-mode="instant" role="tab" aria-selected="false" tabindex="-1">
+        Instant Scan
+      </button>
+      <button type="button" class="mode-tab" id="tab-sim" data-mode="sim" role="tab" aria-selected="false" tabindex="-1">
+        3D Sorter &amp; Pi
       </button>
     </nav>
 
-    <!-- HTTPS Warning (shown only if insecure context) -->
+    <!-- HTTPS Warning (shown only if insecure context in camera modes) -->
     <div class="alert-banner hidden" id="httpsWarning">
       <strong>Camera blocked (HTTP):</strong> Mobile browsers require <strong>HTTPS</strong> for camera access. Open the <code>https://</code> link from the QR Connect page, or use the photo upload button below.
     </div>
 
-    <!-- Live Camera Stage -->
-    <section class="camera-stage" id="cameraStage">
-      <video id="video" autoplay playsinline muted></video>
-      <img id="uploadedImage" class="hidden" alt="Uploaded test frame" />
-      <canvas id="overlayCanvas"></canvas>
-      <!-- Hidden 224x224 canvas for clean center-crop inference + surface color metrics -->
-      <canvas id="cropCanvas" width="224" height="224" class="hidden"></canvas>
+    <main id="mainContent" class="main-workspace">
+      <!-- Live Camera Stage (hidden in 3D Sorter & Pi mode) -->
+      <section class="camera-stage" id="cameraStage" aria-label="Live camera preview">
+        <video id="video" autoplay playsinline muted></video>
+        <img id="uploadedImage" class="hidden" alt="Uploaded test frame" />
+        <canvas id="overlayCanvas"></canvas>
+        <!-- Hidden 224x224 canvas for clean center-crop inference + surface color metrics -->
+        <canvas id="cropCanvas" width="224" height="224" class="hidden"></canvas>
 
-      <!-- Center Target Reticle (Lot Sorter mode) -->
-      <div class="reticle" id="reticle">
-        <span class="corner tl"></span>
-        <span class="corner tr"></span>
-        <span class="corner bl"></span>
-        <span class="corner br"></span>
-        <span class="reticle-hint" id="reticleHint">Center item inside frame</span>
-      </div>
-
-      <!-- Top HUD Verdict Pill -->
-      <div class="hud-top">
-        <div class="verdict-pill" id="verdictPill">
-          <span class="verdict-badge" id="verdictBadge">READY</span>
-          <span class="verdict-label" id="verdictLabel">Add samples below</span>
-          <span class="verdict-conf" id="verdictConf">--%</span>
+        <!-- Center Target Reticle (Lot Sorter mode) -->
+        <div class="reticle" id="reticle">
+          <span class="corner tl"></span>
+          <span class="corner tr"></span>
+          <span class="corner bl"></span>
+          <span class="corner br"></span>
+          <span class="reticle-hint" id="reticleHint">Center item inside frame</span>
         </div>
 
-        <div class="surface-chip" id="surfaceChip" title="Center crop average color & uniformity">
-          <span class="color-swatch" id="colorSwatch"></span>
-          <span id="surfaceMetrics">Uniformity --%</span>
+        <!-- Top HUD Verdict Pill -->
+        <div class="hud-top">
+          <div class="verdict-pill" id="verdictPill">
+            <span class="verdict-badge" id="verdictBadge">READY</span>
+            <span class="verdict-label" id="verdictLabel">Add samples below</span>
+            <span class="verdict-conf" id="verdictConf">--%</span>
+          </div>
+
+          <div class="surface-chip" id="surfaceChip" title="Center crop average color &amp; uniformity">
+            <span class="color-swatch" id="colorSwatch"></span>
+            <span id="surfaceMetrics">Uniformity --%</span>
+          </div>
         </div>
-      </div>
 
-      <!-- Floating Camera Controls -->
-      <div class="hud-bottom">
-        <label class="mini-pill upload-btn" title="Test using a photo from gallery">
-          <input type="file" id="fileInput" accept="image/*" hidden />
-          <span>📷 Photo</span>
-        </label>
-        <button class="mini-pill hidden" id="btnResumeCamera">▶ Live Camera</button>
-        <button class="mini-pill" id="btnPause">⏸ Freeze</button>
-      </div>
-
-      <!-- Loading Overlay -->
-      <div class="loading-overlay" id="loadingOverlay">
-        <div class="spinner"></div>
-        <p id="loadingMessage">Starting camera &amp; loading MobileNet…</p>
-        <button class="primary-btn hidden" id="btnStartCamera">Enable Camera</button>
-      </div>
-    </section>
-
-    <!-- MODE 1: LOT 1 / 2 / 3 CUSTOM SORTER -->
-    <main class="control-deck" id="sorterPanel">
-      <!-- Quick Test Presets -->
-      <div class="preset-row">
-        <span class="preset-label">Test Preset:</span>
-        <div class="preset-pills">
-          <button class="preset-pill active" data-preset="tobacco">🌿 Tobacco Lots</button>
-          <button class="preset-pill" data-preset="clothes">👕 Clothes Test</button>
-          <button class="preset-pill" data-preset="paper">📄 Paper Test</button>
-          <button class="preset-pill" data-preset="fruit">🍎 Fruit / Leaves</button>
-          <button class="preset-pill" data-preset="hand">✋ Hand Test</button>
-        </div>
-      </div>
-
-      <!-- Class Cards -->
-      <div class="lot-grid" id="lotGrid">
-        <!-- Populated dynamically from JS -->
-      </div>
-
-      <!-- Tally & Model Storage Bar -->
-      <div class="footer-bar">
-        <div class="tally-group">
-          <button class="tally-btn" id="btnCountCurrent" title="Log current detected lot to session counter">
-            + Log Detected
-          </button>
-          <span class="tally-readout" id="tallyReadout">L1: 0 · L2: 0 · L3: 0</span>
-        </div>
-        <div class="storage-group">
-          <button class="ghost-btn" id="btnSaveLocal" title="Save trained model in browser">Save</button>
-          <button class="ghost-btn" id="btnExportJson" title="Export model as JSON file">Export</button>
-          <label class="ghost-btn" title="Import previously exported JSON model">
-            Import
-            <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
+        <!-- Floating Camera Controls -->
+        <div class="hud-bottom">
+          <label class="mini-pill upload-btn" title="Test using a photo from gallery">
+            <input type="file" id="fileInput" accept="image/*" hidden />
+            <span>📷 Photo</span>
           </label>
-          <button class="ghost-btn danger" id="btnResetAll" title="Clear all samples">Reset</button>
+          <button type="button" class="mini-pill hidden" id="btnResumeCamera">▶ Live Camera</button>
+          <button type="button" class="mini-pill" id="btnPause">⏸ Freeze</button>
         </div>
-      </div>
-    </main>
 
-    <!-- MODE 2: INSTANT RECOGNIZER (ZERO TRAINING) -->
-    <main class="control-deck hidden" id="instantPanel">
-      <div class="instant-section">
-        <div class="section-header">
-          <h2>Detected Objects (Live Boxes)</h2>
-          <span class="badge-chip" id="cocoStatusBadge">Loading…</span>
+        <!-- Loading Overlay -->
+        <div class="loading-overlay" id="loadingOverlay">
+          <div class="spinner"></div>
+          <p id="loadingMessage">Starting camera &amp; loading MobileNet…</p>
+          <button type="button" class="primary-btn hidden" id="btnStartCamera">Enable Camera</button>
         </div>
-        <div class="chip-list" id="detectedObjectsList">
-          <span class="muted">Point camera at cups, bottles, phones, plants, fruit, people…</span>
-        </div>
-      </div>
+      </section>
 
-      <div class="instant-section">
-        <div class="section-header">
-          <h2>Top Visual Classifications (1,000+ classes)</h2>
-          <span class="badge-chip">MobileNet v2</span>
+      <!-- MODE 1: LOT 1 / 2 / 3 CUSTOM SORTER -->
+      <section class="control-deck" id="sorterPanel" role="tabpanel" aria-labelledby="tab-sorter">
+        <!-- Quick Test Presets -->
+        <div class="preset-row">
+          <span class="preset-label">Test Preset:</span>
+          <div class="preset-pills">
+            <button type="button" class="preset-pill active" data-preset="tobacco">🌿 Tobacco Lots</button>
+            <button type="button" class="preset-pill" data-preset="clothes">👕 Clothes Test</button>
+            <button type="button" class="preset-pill" data-preset="paper">📄 Paper Test</button>
+            <button type="button" class="preset-pill" data-preset="fruit">🍎 Fruit / Leaves</button>
+            <button type="button" class="preset-pill" data-preset="hand">✋ Hand Test</button>
+          </div>
         </div>
-        <div class="prediction-bars" id="imagenetPredictions">
-          <div class="muted">Analyzing camera feed…</div>
+
+        <!-- Class Cards -->
+        <div class="lot-grid" id="lotGrid">
+          <!-- Populated dynamically from JS -->
         </div>
-      </div>
+
+        <!-- Tally & Model Storage Bar -->
+        <div class="footer-bar">
+          <div class="tally-group">
+            <button type="button" class="tally-btn" id="btnCountCurrent" title="Log current detected lot to session counter">
+              + Log Detected
+            </button>
+            <span class="tally-readout" id="tallyReadout">L1: 0 · L2: 0 · L3: 0</span>
+          </div>
+          <div class="storage-group">
+            <button type="button" class="ghost-btn" id="btnSaveLocal" title="Save trained model in browser">Save</button>
+            <button type="button" class="ghost-btn" id="btnExportJson" title="Export model as JSON file">Export</button>
+            <label class="ghost-btn" title="Import previously exported JSON model">
+              Import
+              <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
+            </label>
+            <button type="button" class="ghost-btn danger" id="btnResetAll" title="Clear all samples">Reset</button>
+          </div>
+        </div>
+
+        <!-- Live Raspberry Pi Hardware Bridge (connects this app to real Pi sorter) -->
+        <details class="pi-bridge-card" id="piBridgeCard">
+          <summary class="pi-bridge-summary">
+            <span class="pi-bridge-title">
+              <span class="bridge-dot" id="piBridgeDot"></span>
+              Raspberry Pi Hardware Bridge
+            </span>
+            <span class="bridge-status-text" id="piBridgeStatus">Disconnected (Optional)</span>
+          </summary>
+          <div class="pi-bridge-body">
+            <p class="muted">
+              Connect this browser directly to <code>pi_sorter_server.py</code> running on your Raspberry Pi 5. Stable Lot verdicts automatically fire the matching diverter servo over WebSocket.
+            </p>
+            <div class="pi-bridge-controls">
+              <label for="piWsUrl" class="visually-hidden">Raspberry Pi WebSocket URL</label>
+              <input type="url" id="piWsUrl" class="pi-url-input" value="ws://localhost:8765" placeholder="ws://192.168.1.50:8765" />
+              <button type="button" class="tally-btn" id="btnPiConnect">Connect Pi</button>
+            </div>
+            <div class="pi-bridge-test-row">
+              <span class="muted">Manual gate test:</span>
+              <button type="button" class="ghost-btn" data-pi-test="lot1" disabled>Test Gate 1</button>
+              <button type="button" class="ghost-btn" data-pi-test="lot2" disabled>Test Gate 2</button>
+              <button type="button" class="ghost-btn" data-pi-test="lot3" disabled>Test Gate 3</button>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- MODE 2: INSTANT RECOGNIZER (ZERO TRAINING) -->
+      <section class="control-deck hidden" id="instantPanel" role="tabpanel" aria-labelledby="tab-instant">
+        <div class="instant-section">
+          <div class="section-header">
+            <h2>Detected Objects (Live Boxes)</h2>
+            <span class="badge-chip" id="cocoStatusBadge">Loading…</span>
+          </div>
+          <div class="chip-list" id="detectedObjectsList">
+            <span class="muted">Point camera at cups, bottles, phones, plants, fruit, people…</span>
+          </div>
+        </div>
+
+        <div class="instant-section">
+          <div class="section-header">
+            <h2>Top Visual Classifications (1,000+ classes)</h2>
+            <span class="badge-chip">MobileNet v2</span>
+          </div>
+          <div class="prediction-bars" id="imagenetPredictions">
+            <div class="muted">Analyzing camera feed…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MODE 3: 3D SORTER SIMULATION & RASPBERRY PI HARDWARE LAB -->
+      <section class="sim-workspace hidden" id="simPanel" role="tabpanel" aria-labelledby="tab-sim">
+        <!-- Sub-navigation inside 3D Sorter & Pi Lab -->
+        <div class="sim-subnav-wrap">
+          <div class="sim-subtabs" role="tablist" aria-label="Simulation and hardware sections">
+            <button type="button" class="sim-subtab active" id="subtab-lab" data-subtab="lab" role="tab" aria-selected="true" tabindex="0">
+              3D Simulator &amp; Live Code
+            </button>
+            <button type="button" class="sim-subtab" id="subtab-setup" data-subtab="setup" role="tab" aria-selected="false" tabindex="-1">
+              App ↔ Pi Setup
+            </button>
+            <button type="button" class="sim-subtab" id="subtab-bom" data-subtab="bom" role="tab" aria-selected="false" tabindex="-1">
+              Parts &amp; Amazon Links
+            </button>
+            <button type="button" class="sim-subtab" id="subtab-wiring" data-subtab="wiring" role="tab" aria-selected="false" tabindex="-1">
+              Wiring Diagram
+            </button>
+            <button type="button" class="sim-subtab" id="subtab-code" data-subtab="code" role="tab" aria-selected="false" tabindex="-1">
+              Full Pi Python Code
+            </button>
+          </div>
+        </div>
+
+        <!-- SUB-VIEW 1: INTERACTIVE 3D SIMULATION + OPERATOR CONTROLS + LIVE CODE -->
+        <div class="sim-subpanel" id="subpanel-lab" role="tabpanel" aria-labelledby="subtab-lab">
+          <!-- Process Mode & Top Bar -->
+          <div class="sim-toolbar">
+            <div class="process-switcher" role="group" aria-label="Process stage">
+              <button type="button" class="process-btn active" id="btnProcessLearn" data-process="learning">
+                <span class="proc-num">1</span>
+                <span>Learning Process</span>
+              </button>
+              <button type="button" class="process-btn" id="btnProcessSort" data-process="sorting">
+                <span class="proc-num">2</span>
+                <span>AI Sorting Process</span>
+              </button>
+            </div>
+
+            <div class="sim-transport">
+              <button type="button" class="sim-action-btn primary" id="btnSimPower">▶ Start Belt</button>
+              <button type="button" class="sim-action-btn" id="btnSimStepLeaf" title="Drop a single test leaf into the singulator">
+                + Drop 1 Leaf
+              </button>
+              <button type="button" class="sim-action-btn danger" id="btnSimReset">↺ Reset Sim</button>
+            </div>
+          </div>
+
+          <!-- Guided Mission / Process Explanation Banner -->
+          <div class="mission-banner" id="missionBanner">
+            <div class="mission-text" id="missionText">
+              <strong>Phase 1 — AI Learning Workflow:</strong> Place an empty Return Box at the exit, pour <strong>Lot 1 Crate</strong> into the singulator hopper, select <strong>Train LOT 1</strong>, and scan leaves 1-by-1 before repeating for Lot 2 &amp; Lot 3.
+            </div>
+            <div class="ai-readiness" id="aiReadinessBar" aria-label="AI training progress per lot">
+              <span class="readiness-pill lot1" id="readyLot1">L1: 0/8</span>
+              <span class="readiness-pill lot2" id="readyLot2">L2: 0/8</span>
+              <span class="readiness-pill lot3" id="readyLot3">L3: 0/8</span>
+              <button type="button" class="mini-inline-btn" id="btnQuickTrain" title="Instantly populate trained embeddings for all 3 lots">
+                ⚡ Quick-Train AI
+              </button>
+            </div>
+          </div>
+
+          <!-- Main Split Studio: Left = 3D Scene + Manual Operator Controls, Right = Live Python Editor + Pi Console -->
+          <div class="sim-studio-grid">
+            <!-- LEFT COLUMN: 3D STAGE + OPERATOR DECK -->
+            <div class="sim-left-col">
+              <div class="viewport-card">
+                <div class="viewport-3d" id="simCanvasMount" aria-label="Interactive 3D tobacco leaf sorting conveyor simulation">
+                  <div class="sim-loading-state" id="simLoadingState">
+                    <div class="spinner"></div>
+                    <p>Initializing 3D Conveyor &amp; Singulator Engine…</p>
+                  </div>
+                </div>
+
+                <!-- Floating Camera Views -->
+                <div class="cam-presets" role="group" aria-label="3D camera angles">
+                  <button type="button" class="cam-btn active" data-cam="overview">Overview</button>
+                  <button type="button" class="cam-btn" data-cam="singulator">Singulator</button>
+                  <button type="button" class="cam-btn" data-cam="camera">Vision Hood</button>
+                  <button type="button" class="cam-btn" data-cam="gates">Diverter Gates</button>
+                  <button type="button" class="cam-btn" data-cam="top">Top-Down</button>
+                </div>
+
+                <!-- Picture-in-Picture LeafSort Vision Overhead Camera Feed -->
+                <div class="pip-camera" id="pipCameraBox">
+                  <div class="pip-header">
+                    <span class="pip-dot" id="pipDot"></span>
+                    <span>Pi Camera Module 3 → LeafSort Vision</span>
+                  </div>
+                  <canvas id="pipCanvas" width="160" height="112"></canvas>
+                  <div class="pip-footer">
+                    <span class="pip-verdict" id="pipVerdict">STANDBY</span>
+                    <span class="pip-meta" id="pipMeta">IR Ready</span>
+                  </div>
+                </div>
+
+                <!-- Interactive 3D Hint / Hover Tooltip -->
+                <div class="viewport-hint" id="viewportHint">
+                  Drag to orbit · Scroll to zoom · Click any 3D box slot to place, swap, or empty
+                </div>
+              </div>
+
+              <!-- Live Telemetry Metrics Strip -->
+              <div class="metrics-strip" id="metricsStrip">
+                <div class="metric-tile">
+                  <span class="metric-lbl">Belt Speed</span>
+                  <span class="metric-val" id="statBeltSpeed">26 cm/s</span>
+                </div>
+                <div class="metric-tile">
+                  <span class="metric-lbl">Leaf Gap</span>
+                  <span class="metric-val" id="statGap">35 cm</span>
+                </div>
+                <div class="metric-tile">
+                  <span class="metric-lbl">Sorting Purity</span>
+                  <span class="metric-val good" id="statPurity">--%</span>
+                </div>
+                <div class="metric-tile">
+                  <span class="metric-lbl">Sorted / Reject / Spill</span>
+                  <span class="metric-val" id="statCounts">0 / 0 / 0</span>
+                </div>
+              </div>
+
+              <!-- MANUAL OPERATOR CONTROL DECK -->
+              <div class="operator-deck">
+                <div class="deck-header">
+                  <h2>Manual Operator Actions (Boxes &amp; Hopper)</h2>
+                  <span class="badge-chip" id="hopperCountBadge">Hopper: 0 leaves</span>
+                </div>
+
+                <!-- Learning Mode Operator Controls -->
+                <div class="operator-section" id="opLearningControls">
+                  <div class="op-row">
+                    <span class="op-step-tag">Step A · Pour Known Lot Crate into Singulator Hopper</span>
+                    <div class="op-btn-grid">
+                      <button type="button" class="crate-btn lot1" data-load-crate="lot1">
+                        📦 Pour Lot 1 Crate <small>(10 golden leaves)</small>
+                      </button>
+                      <button type="button" class="crate-btn lot2" data-load-crate="lot2">
+                        📦 Pour Lot 2 Crate <small>(10 amber leaves)</small>
+                      </button>
+                      <button type="button" class="crate-btn lot3" data-load-crate="lot3">
+                        📦 Pour Lot 3 Crate <small>(10 dark leaves)</small>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="op-row">
+                    <span class="op-step-tag">Step B · Active AI Training Label (in LeafSort Vision)</span>
+                    <div class="train-target-row" role="group" aria-label="Training label selector">
+                      <button type="button" class="target-pill lot1 active" data-train-target="lot1">Train: LOT 1</button>
+                      <button type="button" class="target-pill lot2" data-train-target="lot2">Train: LOT 2</button>
+                      <button type="button" class="target-pill lot3" data-train-target="lot3">Train: LOT 3</button>
+                    </div>
+                  </div>
+
+                  <div class="op-row">
+                    <span class="op-step-tag">Step C · Exit Return Box (keep lots pure between batches!)</span>
+                    <div class="box-slot-row" id="learnBoxControls">
+                      <button type="button" class="slot-btn active" id="btnLearnReturnToggle" data-box-action="toggle-reject">
+                        📥 Return Box: Placed (<span id="learnReturnCount">0</span> leaves)
+                      </button>
+                      <button type="button" class="slot-btn" id="btnLearnReturnSwap" data-box-action="empty-reject">
+                        🔄 Swap Empty Return Box
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Sorting Mode Operator Controls -->
+                <div class="operator-section hidden" id="opSortingControls">
+                  <div class="op-row">
+                    <span class="op-step-tag">Step A · Load Mixed Harvest Box into Singulator Hopper</span>
+                    <div class="op-btn-grid">
+                      <button type="button" class="crate-btn mixed" data-load-crate="mixed">
+                        🧺 Pour Mixed Harvest Crate <small>(15 unsorted leaves)</small>
+                      </button>
+                      <button type="button" class="crate-btn lot1" data-drop-single="lot1">+1 Lot 1</button>
+                      <button type="button" class="crate-btn lot2" data-drop-single="lot2">+1 Lot 2</button>
+                      <button type="button" class="crate-btn lot3" data-drop-single="lot3">+1 Lot 3</button>
+                    </div>
+                  </div>
+
+                  <div class="op-row">
+                    <span class="op-step-tag">Step B · Manage Collection Boxes (Place, Swap When Full, or Remove to Test Spill!)</span>
+                    <div class="box-manager-grid" id="sortBoxGrid">
+                      <div class="box-mgr-card lot1" data-slot="lot1">
+                        <div class="box-mgr-top">
+                          <strong>Box 1 · Lot 1</strong>
+                          <span class="box-pill" id="boxState-lot1">0 / 12</span>
+                        </div>
+                        <div class="box-mgr-actions">
+                          <button type="button" class="mini-op-btn" data-box-toggle="lot1">Remove</button>
+                          <button type="button" class="mini-op-btn" data-box-empty="lot1">Empty</button>
+                        </div>
+                      </div>
+                      <div class="box-mgr-card lot2" data-slot="lot2">
+                        <div class="box-mgr-top">
+                          <strong>Box 2 · Lot 2</strong>
+                          <span class="box-pill" id="boxState-lot2">0 / 12</span>
+                        </div>
+                        <div class="box-mgr-actions">
+                          <button type="button" class="mini-op-btn" data-box-toggle="lot2">Remove</button>
+                          <button type="button" class="mini-op-btn" data-box-empty="lot2">Empty</button>
+                        </div>
+                      </div>
+                      <div class="box-mgr-card lot3" data-slot="lot3">
+                        <div class="box-mgr-top">
+                          <strong>Box 3 · Lot 3</strong>
+                          <span class="box-pill" id="boxState-lot3">0 / 12</span>
+                        </div>
+                        <div class="box-mgr-actions">
+                          <button type="button" class="mini-op-btn" data-box-toggle="lot3">Remove</button>
+                          <button type="button" class="mini-op-btn" data-box-empty="lot3">Empty</button>
+                        </div>
+                      </div>
+                      <div class="box-mgr-card reject" data-slot="reject">
+                        <div class="box-mgr-top">
+                          <strong>End · Reject Bin</strong>
+                          <span class="box-pill" id="boxState-reject">0 / 18</span>
+                        </div>
+                        <div class="box-mgr-actions">
+                          <button type="button" class="mini-op-btn" data-box-toggle="reject">Remove</button>
+                          <button type="button" class="mini-op-btn" data-box-empty="reject">Empty</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- RIGHT COLUMN: LIVE EDITABLE RASPBERRY PI PYTHON CODE + CONSOLE -->
+            <div class="sim-right-col">
+              <div class="code-studio-card">
+                <div class="code-studio-header">
+                  <div>
+                    <h2>Live Raspberry Pi Controller Code</h2>
+                    <span class="muted">Edit Python live while the 3D belt runs to test speeds, spacing, timings &amp; routing</span>
+                  </div>
+                  <span class="code-status-pill ok" id="codeStatusPill">✓ Active</span>
+                </div>
+
+                <!-- Quick Code Experiment Presets -->
+                <div class="code-presets-row" aria-label="Code experiments">
+                  <span class="preset-label">Try Bug / Tuning:</span>
+                  <button type="button" class="code-preset-chip active" data-code-preset="recommended">✓ Recommended</button>
+                  <button type="button" class="code-preset-chip" data-code-preset="clumped">⚠️ Bad Singulation</button>
+                  <button type="button" class="code-preset-chip" data-code-preset="late_gate">⏱️ Late Gate (+420ms)</button>
+                  <button type="button" class="code-preset-chip" data-code-preset="fast_blur">💨 Belt Too Fast</button>
+                  <button type="button" class="code-preset-chip" data-code-preset="stop_snap">📸 Stop &amp; Snap</button>
+                  <button type="button" class="code-preset-chip" data-code-preset="swapped">🔀 Swapped Chutes</button>
+                </div>
+
+                <!-- Editable Python Code Area -->
+                <div class="code-editor-wrap">
+                  <label for="livePythonEditor" class="visually-hidden">Editable Raspberry Pi Python sorting controller code</label>
+                  <textarea id="livePythonEditor" class="python-editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+                </div>
+
+                <div class="code-error-box hidden" id="codeErrorBox" role="alert"></div>
+
+                <div class="code-actions-bar">
+                  <button type="button" class="sim-action-btn primary" id="btnApplyCode">▶ Apply Code Live (Ctrl+Enter)</button>
+                  <button type="button" class="sim-action-btn" id="btnResetCode">↺ Reset to Recommended Code</button>
+                </div>
+              </div>
+
+              <!-- Live Raspberry Pi Console / Telemetry Log -->
+              <div class="console-card">
+                <div class="console-header">
+                  <span class="console-title">Raspberry Pi 5 · <code>pi_sorter_server.py</code> Live Log</span>
+                  <button type="button" class="mini-inline-btn" id="btnClearConsole">Clear</button>
+                </div>
+                <div class="console-output" id="piConsoleLog" aria-live="polite"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-VIEW 2: HOW LEAF-SORTER-WEB CONNECTS + RASPBERRY PI SETUP GUIDE -->
+        <div class="sim-subpanel hidden" id="subpanel-setup" role="tabpanel" aria-labelledby="subtab-setup">
+          <div id="setupGuideMount"></div>
+        </div>
+
+        <!-- SUB-VIEW 3: HARDWARE BILL OF MATERIALS & AMAZON LINKS -->
+        <div class="sim-subpanel hidden" id="subpanel-bom" role="tabpanel" aria-labelledby="subtab-bom">
+          <div id="bomMount"></div>
+        </div>
+
+        <!-- SUB-VIEW 4: INTERACTIVE RASPBERRY PI WIRING DIAGRAM -->
+        <div class="sim-subpanel hidden" id="subpanel-wiring" role="tabpanel" aria-labelledby="subtab-wiring">
+          <div id="wiringMount"></div>
+        </div>
+
+        <!-- SUB-VIEW 5: FULL DOWNLOADABLE RASPBERRY PI PYTHON CODE -->
+        <div class="sim-subpanel hidden" id="subpanel-code" role="tabpanel" aria-labelledby="subtab-code">
+          <div id="fullCodeMount"></div>
+        </div>
+      </section>
     </main>
 
     <!-- Toast Notification -->
-    <div class="toast hidden" id="toast"></div>
+    <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 </body>
 </html>
