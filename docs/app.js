@@ -9,6 +9,12 @@ const PRESETS = {
     { id: 'lot3', tag: 'LOT 3', desc: 'Lower / Torn / Stained', css: 'lot-3' },
     { id: 'empty', tag: 'TABLE', desc: 'Empty / Background', css: 'empty' }
   ],
+  clothes: [
+    { id: 'lot1', tag: 'LOT 1', desc: 'Ironed / Smooth Cotton', css: 'lot-1' },
+    { id: 'lot2', tag: 'LOT 2', desc: 'Light Creases / Knit', css: 'lot-2' },
+    { id: 'lot3', tag: 'LOT 3', desc: 'Wrinkled / Wool / Rough', css: 'lot-3' },
+    { id: 'empty', tag: 'TABLE', desc: 'Empty Surface / Background', css: 'empty' }
+  ],
   paper: [
     { id: 'lot1', tag: 'LOT 1', desc: 'Clean Flat Sheet', css: 'lot-1' },
     { id: 'lot2', tag: 'LOT 2', desc: 'Creased / Light Marks', css: 'lot-2' },
@@ -143,7 +149,7 @@ function renderLotCards() {
       <div class="lot-header">
         <div class="lot-title-wrap">
           <span class="lot-tag">${cls.tag}</span>
-          <div class="lot-desc" title="${cls.desc}">${cls.desc}</div>
+          <div class="lot-desc" data-rename="${cls.id}" title="Tap to rename: ${cls.desc}">${cls.desc}</div>
         </div>
         <button class="clear-class-btn" data-clear="${cls.id}" title="Clear samples for ${cls.tag}">✕</button>
       </div>
@@ -157,6 +163,22 @@ function renderLotCards() {
       </button>
     `;
     els.lotGrid.appendChild(card);
+  });
+
+  // Wire tap-to-rename on lot descriptions
+  els.lotGrid.querySelectorAll('[data-rename]').forEach((el) => {
+    el.style.cursor = 'pointer';
+    el.addEventListener('click', () => {
+      const id = el.dataset.rename;
+      const cls = state.classes.find((c) => c.id === id);
+      if (!cls) return;
+      const next = window.prompt(`Rename ${cls.tag} label:`, cls.desc);
+      if (next && next.trim()) {
+        cls.desc = next.trim();
+        el.textContent = cls.desc;
+        el.title = `Tap to rename: ${cls.desc}`;
+      }
+    });
   });
 
   // Wire clear buttons
