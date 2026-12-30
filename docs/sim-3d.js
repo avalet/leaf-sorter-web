@@ -63,6 +63,9 @@ export class LeafSorter3D {
       FEED_SPEED_RATIO: 0.42,
       SINGULATOR_GAP_MS: 1350,
       CAPTURE_DELAY_MS: 190,
+      STOP_SETTLE_MS: 120,
+      SNAP_HOLD_MS: 140,
+      SYNC_GATES_TO_BELT_CLOCK: true,
       MIN_CONFIDENCE: 0.72,
       GATE_POSITIONS_CM: { lot1: 32.0, lot2: 58.0, lot3: 84.0 },
       GATE_TIMING_OFFSET_MS: 0,
@@ -96,11 +99,35 @@ export class LeafSorter3D {
     this.pulses = [];
     this.scheduledActions = [];
     this.simTime = 0;
-    this.lastFeedTime = -10;
-    this.pauseBeltUntil = 0;
+    this.beltClock = 0; // Advances ONLY while belt is moving (keeps Stop & Snap 100% synchronized!)
+    this.lastFeedBeltTime = -10;
+    this.snapHoldCount = 0; // >0 while Stop & Snap holds belt still
     this.irBeamBroken = false;
     this.cameraFlashUntil = 0;
     this.nextLeafId = 1;
+
+    // Interactive BOM hardware parts & 3D wiring registry
+    this.partMeshes = {}; // partId -> [{ mesh, origEmissive, origEmissiveIntensity, origOpacity, origTransparent }]
+    this.partLabels = {
+      pi5: 'Raspberry Pi 5 + Cooler + 27W PSU',
+      camera: 'Pi Camera Module 3 (IMX708)',
+      csi_cable: 'Pi 5 CSI Camera Ribbon (22-to-15p)',
+      pca9685: 'PCA9685 16-Ch PWM Servo Driver',
+      servos: '3× MG996R Metal-Gear Servo Gates',
+      tb6612: 'TB6612FNG Dual DC Motor Driver',
+      motors: '2× 12V JGA25-370 DC Gear Motors',
+      conveyor: '12V Matte-Black PVC Conveyor & Flap',
+      ir_sensor: '5mm IR Break-Beam Sensor (GPIO 17)',
+      led_hood: '5500K CRI-95+ COB LED Lightbox Hood',
+      psu_5v: '5V 6A Servo PSU + 1000µF Capacitor',
+      psu_12v: '12V 5A Motor/LED PSU + WAGO 221 Bus'
+    };
+    this.highlightedParts = new Set();
+    this.highlightHelpers = new Map(); // partId -> Group of Box3Helper rings
+    this.xrayDim = false;
+    this.wiresGroup = null;
+    this.wiresVisible = true;
+    this.wireRegistry = {}; // wireId -> { curve, mesh, baseColor, glowUntil }
 
     // Telemetry counters
     this.stats = {
@@ -184,7 +211,9 @@ export class LeafSorter3D {
     this._buildMainConveyor();
     this._buildIRAndVisionHood();
     this._buildRaspberryPiAssembly();
+    this._buildPowerSuppliesAndWago();
     this._buildDiverterGatesAndChutes();
+    this._buildWiringHarness3D();
     this._buildCollectionBoxes();
 
     this._wirePointerInteraction();
@@ -426,6 +455,32 @@ export class LeafSorter3D {
     return spr;
   }
 
+  _registerPartMesh(partId, mesh, clickable = true) {
+    if (!mesh || !partId) return mesh;
+    if (!this.partMeshes[partId]) this.partMeshes[partId] = [];
+    if (mesh.material && !Array.isArray(mesh.material)) {
+      mesh.material = mesh.material.clone();
+    }
+    const mat = mesh.material;
+    this.partMeshes[partId].push({
+      mesh,
+      origEmissive: mat && mat.emissive ? mat.emissive.clone() : null,
+      origEmissiveIntensity: mat && typeof mat.emissiveIntensity === 'number' ? mat.emissiveIntensity : 0,
+      origOpacity: mat && typeof mat.opacity === 'number' ? mat.opacity : 1,
+      origTransparent: mat ? Boolean(mat.transparent) : false
+    });
+    if (clickable) {
+      mesh.userData = {
+        ...mesh.userData,
+        interactType: 'hardware-part',
+        partId,
+        label: `Click to inspect: ${this.partLabels[partId] || partId}`
+      };
+      this.clickableTargets.push(mesh);
+    }
+    return mesh;
+  }
+
   _buildSingulatorAndHopper() {
     const T = this.THREE;
     const aluMat = new T.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.65, roughness: 0.35 });
@@ -477,6 +532,7 @@ export class LeafSorter3D {
     );
     vibMotor.rotation.x = Math.PI / 2;
     vibMotor.position.set(-0.2, -0.28, 0);
+    this._registerPartMesh('motors', vibMotor);
     this.hopperGroup.add(vibMotor);
 
     // Clickable hopper zone so clicking hopper in 3D pours a batch too
@@ -503,17 +559,31 @@ export class LeafSorter3D {
     );
     feedBelt.position.set(-6.05, 1.82, 0);
     feedBelt.receiveShadow = true;
+    this._registerPartMesh('conveyor', feedBelt);
     this.scene.add(feedBelt);
+
+    // 12V JGA25-370 25-RPM Singulator Feeder Gearmotor (back side of slow feeder)
+    const feedMotor = new T.Mesh(
+      new T.CylinderGeometry(0.22, 0.22, 0.78, 16),
+      new T.MeshStandardMaterial({ color: 0x2dd4bf, metalness: 0.6, roughness: 0.3 })
+    );
+    feedMotor.rotation.x = Math.PI / 2;
+    feedMotor.position.set(-6.05, 1.82, -1.48);
+    feedMotor.castShadow = true;
+    this._registerPartMesh('motors', feedMotor);
+    this.scene.add(feedMotor);
 
     // Singulator Retard Flap Arch (orange translucent silicone gate that holds stacked leaves back)
     const archMat = new T.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.3 });
     [-1.08, 1.08].forEach((z) => {
       const post = new T.Mesh(new T.BoxGeometry(0.14, 0.75, 0.12), archMat);
       post.position.set(-5.65, 2.22, z);
+      this._registerPartMesh('conveyor', post);
       this.scene.add(post);
     });
     const crossbar = new T.Mesh(new T.BoxGeometry(0.16, 0.12, 2.28), darkAlu);
     crossbar.position.set(-5.65, 2.58, 0);
+    this._registerPartMesh('conveyor', crossbar);
     this.scene.add(crossbar);
 
     const retardFlap = new T.Mesh(
@@ -527,6 +597,7 @@ export class LeafSorter3D {
     );
     retardFlap.position.set(-5.62, 2.26, 0);
     retardFlap.rotation.z = 0.14;
+    this._registerPartMesh('conveyor', retardFlap);
     this.scene.add(retardFlap);
 
     // Speed-up transfer roller between slow feeder and fast main belt
@@ -536,6 +607,7 @@ export class LeafSorter3D {
     );
     transferRoller.rotation.x = Math.PI / 2;
     transferRoller.position.set(-5.08, 1.72, 0);
+    this._registerPartMesh('conveyor', transferRoller);
     this.scene.add(transferRoller);
   }
 
@@ -553,6 +625,7 @@ export class LeafSorter3D {
       rail.position.set(centerX, BELT_TOP_Y - 0.14, z);
       rail.castShadow = true;
       rail.receiveShadow = true;
+      this._registerPartMesh('conveyor', rail);
       this.scene.add(rail);
     });
 
@@ -563,10 +636,12 @@ export class LeafSorter3D {
         const leg = new T.Mesh(legGeo, aluMat);
         leg.position.set(x, (BELT_TOP_Y - 0.18) / 2, z);
         leg.castShadow = true;
+        this._registerPartMesh('conveyor', leg, false);
         this.scene.add(leg);
       });
       const brace = new T.Mesh(new T.BoxGeometry(0.1, 0.1, 2.36), railDark);
       brace.position.set(x, 0.45, 0);
+      this._registerPartMesh('conveyor', brace, false);
       this.scene.add(brace);
     });
 
@@ -578,6 +653,7 @@ export class LeafSorter3D {
     );
     beltMesh.position.set(centerX, BELT_TOP_Y - 0.06, 0);
     beltMesh.receiveShadow = true;
+    this._registerPartMesh('conveyor', beltMesh);
     this.scene.add(beltMesh);
 
     // End Drive Rollers + 12V JGY-370 Gearmotor
@@ -588,6 +664,7 @@ export class LeafSorter3D {
       );
       roller.rotation.x = Math.PI / 2;
       roller.position.set(x, BELT_TOP_Y - 0.08, 0);
+      this._registerPartMesh('conveyor', roller);
       this.scene.add(roller);
     });
 
@@ -598,6 +675,8 @@ export class LeafSorter3D {
     );
     gearMotor.rotation.x = Math.PI / 2;
     gearMotor.position.set(MAIN_BELT_END_X, BELT_TOP_Y - 0.08, -1.65);
+    gearMotor.castShadow = true;
+    this._registerPartMesh('motors', gearMotor);
     this.scene.add(gearMotor);
 
     // Exit slide chute at belt end toward Return/Reject Bin
@@ -619,6 +698,7 @@ export class LeafSorter3D {
     [-1.26, 1.26].forEach((z) => {
       const post = new T.Mesh(new T.BoxGeometry(0.16, 0.42, 0.16), postMat);
       post.position.set(IR_SENSOR_X, BELT_TOP_Y + 0.14, z);
+      this._registerPartMesh('ir_sensor', post);
       this.scene.add(post);
       const lens = new T.Mesh(
         new T.CylinderGeometry(0.05, 0.05, 0.08, 12),
@@ -626,6 +706,7 @@ export class LeafSorter3D {
       );
       lens.rotation.x = Math.PI / 2;
       lens.position.set(IR_SENSOR_X, BELT_TOP_Y + 0.14, z > 0 ? 1.17 : -1.17);
+      this._registerPartMesh('ir_sensor', lens);
       this.scene.add(lens);
     });
 
@@ -636,6 +717,7 @@ export class LeafSorter3D {
     );
     this.irBeamMesh.rotation.x = Math.PI / 2;
     this.irBeamMesh.position.set(IR_SENSOR_X, BELT_TOP_Y + 0.14, 0);
+    this._registerPartMesh('ir_sensor', this.irBeamMesh);
     this.scene.add(this.irBeamMesh);
 
     // Vision Lightbox Inspection Hood centered at CAMERA_X
@@ -655,6 +737,7 @@ export class LeafSorter3D {
     [[-0.9, -1.2], [-0.9, 1.2], [0.9, -1.2], [0.9, 1.2]].forEach(([x, z]) => {
       const col = new T.Mesh(new T.BoxGeometry(0.09, 2.0, 0.09), frameMat);
       col.position.set(x, 1.0, z);
+      this._registerPartMesh('led_hood', col);
       hoodGroup.add(col);
     });
 
@@ -662,11 +745,13 @@ export class LeafSorter3D {
     const roof = new T.Mesh(new T.BoxGeometry(1.9, 0.1, 2.5), frameMat);
     roof.position.set(0, 2.0, 0);
     roof.castShadow = true;
+    this._registerPartMesh('led_hood', roof);
     hoodGroup.add(roof);
 
     [-1.2, 1.2].forEach((z) => {
       const pane = new T.Mesh(new T.BoxGeometry(1.82, 1.9, 0.05), glassMat);
       pane.position.set(0, 1.0, z);
+      this._registerPartMesh('led_hood', pane, false);
       hoodGroup.add(pane);
     });
 
@@ -674,25 +759,28 @@ export class LeafSorter3D {
     [-0.78, 0.78].forEach((z) => {
       const strip = new T.Mesh(
         new T.BoxGeometry(1.5, 0.06, 0.14),
-        new T.MeshBasicMaterial({ color: 0xfefce8 })
+        new T.MeshStandardMaterial({ color: 0xfefce8, emissive: 0xfef08a, emissiveIntensity: 0.9 })
       );
       strip.position.set(0, 1.9, z);
+      this._registerPartMesh('led_hood', strip);
       hoodGroup.add(strip);
     });
 
     // Raspberry Pi Camera Module 3 PCB & lens mounted under center of hood roof
     const camPcb = new T.Mesh(
-      new T.BoxGeometry(0.42, 0.06, 0.42),
+      new T.BoxGeometry(0.46, 0.07, 0.46),
       new T.MeshStandardMaterial({ color: 0x15803d, roughness: 0.4 })
     );
     camPcb.position.set(0, 1.88, 0);
+    this._registerPartMesh('camera', camPcb);
     hoodGroup.add(camPcb);
 
     const camLens = new T.Mesh(
-      new T.CylinderGeometry(0.11, 0.13, 0.18, 16),
+      new T.CylinderGeometry(0.12, 0.15, 0.2, 16),
       new T.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.6 })
     );
-    camLens.position.set(0, 1.77, 0);
+    camLens.position.set(0, 1.76, 0);
+    this._registerPartMesh('camera', camLens);
     hoodGroup.add(camLens);
 
     // Subtle green ROI reticle projected onto the belt under the camera
@@ -727,19 +815,30 @@ export class LeafSorter3D {
 
     // Raspberry Pi 5 Green PCB
     const piBoard = new T.Mesh(
-      new T.BoxGeometry(1.45, 0.07, 0.96),
+      new T.BoxGeometry(1.45, 0.08, 0.96),
       new T.MeshStandardMaterial({ color: 0x15803d, roughness: 0.45 })
     );
     piBoard.position.set(-0.95, 0.1, 0);
+    this._registerPartMesh('pi5', piBoard);
     ctrlGroup.add(piBoard);
 
     // Silver Active Cooler heatsink
     const cooler = new T.Mesh(
-      new T.BoxGeometry(0.52, 0.18, 0.52),
+      new T.BoxGeometry(0.54, 0.19, 0.54),
       new T.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.8, roughness: 0.25 })
     );
     cooler.position.set(-1.02, 0.2, 0.05);
+    this._registerPartMesh('pi5', cooler);
     ctrlGroup.add(cooler);
+
+    // 27W USB-C Power Brick & Plug for Pi 5
+    const piUsbcBrick = new T.Mesh(
+      new T.BoxGeometry(0.42, 0.26, 0.34),
+      new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 })
+    );
+    piUsbcBrick.position.set(-1.55, 0.18, -0.72);
+    this._registerPartMesh('pi5', piUsbcBrick);
+    ctrlGroup.add(piUsbcBrick);
 
     // 40-pin GPIO Header
     const gpio = new T.Mesh(
@@ -747,6 +846,7 @@ export class LeafSorter3D {
       new T.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 })
     );
     gpio.position.set(-0.95, 0.18, -0.36);
+    this._registerPartMesh('pi5', gpio);
     ctrlGroup.add(gpio);
 
     // Status LEDs on Pi (Power green, WS link cyan, I2C TX amber)
@@ -765,47 +865,127 @@ export class LeafSorter3D {
 
     // Blue PCA9685 16-Channel PWM Servo Driver Board
     const pcaBoard = new T.Mesh(
-      new T.BoxGeometry(1.05, 0.07, 0.65),
+      new T.BoxGeometry(1.05, 0.08, 0.65),
       new T.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4 })
     );
     pcaBoard.position.set(0.42, 0.1, -0.08);
+    this._registerPartMesh('pca9685', pcaBoard);
     ctrlGroup.add(pcaBoard);
+
+    const pcaTerm = new T.Mesh(
+      new T.BoxGeometry(0.22, 0.16, 0.24),
+      new T.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.5 })
+    );
+    pcaTerm.position.set(0.02, 0.18, -0.08);
+    this._registerPartMesh('pca9685', pcaTerm);
+    ctrlGroup.add(pcaTerm);
 
     // Red TB6612FNG Dual Motor Driver Breakout
     const motorBoard = new T.Mesh(
-      new T.BoxGeometry(0.62, 0.07, 0.56),
+      new T.BoxGeometry(0.64, 0.08, 0.58),
       new T.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.4 })
     );
     motorBoard.position.set(1.42, 0.1, -0.08);
+    this._registerPartMesh('tb6612', motorBoard);
     ctrlGroup.add(motorBoard);
-
-    // CSI Camera Ribbon Cable from Hood to Pi 5
-    const ribbonPts = [
-      new T.Vector3(CAMERA_X, BELT_TOP_Y + 1.9, -0.2),
-      new T.Vector3(CAMERA_X, BELT_TOP_Y + 1.9, -1.45),
-      new T.Vector3(-2.55, 1.85, -2.1),
-      new T.Vector3(-2.55, 1.62, -2.45)
-    ];
-    const ribbonCurve = new T.CatmullRomCurve3(ribbonPts);
-    const ribbonMesh = new T.Mesh(
-      new T.TubeGeometry(ribbonCurve, 20, 0.035, 6, false),
-      new T.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 })
-    );
-    this.scene.add(ribbonMesh);
 
     // Signal Conduit Rail running from PCA9685 along back of conveyor to all 3 servos
     const conduit = new T.Mesh(
       new T.BoxGeometry(7.2, 0.07, 0.09),
-      new T.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.5 })
+      new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 })
     );
-    conduit.position.set(2.2, 1.54, -1.68);
+    conduit.position.set(2.2, 1.5, -1.68);
     this.scene.add(conduit);
 
-    const piLbl = this._makeLabelSprite('RASPBERRY PI 5 + PCA9685', '#0f172a', '#38bdf8', '#bae6fd');
+    const piLbl = this._makeLabelSprite('PI 5 · PCA9685 · TB6612', '#0f172a', '#38bdf8', '#bae6fd');
     piLbl.position.set(0, 1.05, 0);
     ctrlGroup.add(piLbl);
 
     this.scene.add(ctrlGroup);
+  }
+
+  _buildPowerSuppliesAndWago() {
+    const T = this.THREE;
+
+    // 1) Dedicated 5V 6A Servo PSU Brick + 1000µF 10V Electrolytic Capacitor (left of electronics tray)
+    const psu5Group = new T.Group();
+    psu5Group.position.set(-4.35, 1.48, -2.55);
+
+    const psu5Body = new T.Mesh(
+      new T.BoxGeometry(1.15, 0.42, 0.85),
+      new T.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.45, roughness: 0.4 })
+    );
+    psu5Body.position.set(0, 0.21, 0);
+    psu5Body.castShadow = true;
+    this._registerPartMesh('psu_5v', psu5Body);
+    psu5Group.add(psu5Body);
+
+    const psu5Stripe = new T.Mesh(
+      new T.BoxGeometry(1.17, 0.08, 0.87),
+      new T.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 })
+    );
+    psu5Stripe.position.set(0, 0.36, 0);
+    this._registerPartMesh('psu_5v', psu5Stripe);
+    psu5Group.add(psu5Stripe);
+
+    // 1000µF 10V Blue Electrolytic Capacitor mounted beside 5V output terminal
+    const capBody = new T.Mesh(
+      new T.CylinderGeometry(0.11, 0.11, 0.32, 16),
+      new T.MeshStandardMaterial({ color: 0x2563eb, metalness: 0.35, roughness: 0.3 })
+    );
+    capBody.position.set(0.72, 0.2, 0);
+    this._registerPartMesh('psu_5v', capBody);
+    psu5Group.add(capBody);
+
+    const psu5Lbl = this._makeLabelSprite('5V 6A SERVO PSU + 1000µF', '#1f1215', '#ef4444', '#fecaca');
+    psu5Lbl.position.set(0.1, 0.92, 0);
+    psu5Group.add(psu5Lbl);
+    this.scene.add(psu5Group);
+
+    // 2) Dedicated 12V 5A (60W) Motor & LED PSU Brick + WAGO 221 Star Ground Block (right of electronics tray)
+    const psu12Group = new T.Group();
+    psu12Group.position.set(1.25, 1.48, -2.55);
+
+    const psu12Body = new T.Mesh(
+      new T.BoxGeometry(1.25, 0.44, 0.88),
+      new T.MeshStandardMaterial({ color: 0x27272a, metalness: 0.5, roughness: 0.38 })
+    );
+    psu12Body.position.set(0.25, 0.22, 0);
+    psu12Body.castShadow = true;
+    this._registerPartMesh('psu_12v', psu12Body);
+    psu12Group.add(psu12Body);
+
+    const psu12Stripe = new T.Mesh(
+      new T.BoxGeometry(1.27, 0.08, 0.9),
+      new T.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 })
+    );
+    psu12Stripe.position.set(0.25, 0.38, 0);
+    this._registerPartMesh('psu_12v', psu12Stripe);
+    psu12Group.add(psu12Stripe);
+
+    // WAGO 221 Orange-Lever Star Ground Block
+    const wagoBody = new T.Mesh(
+      new T.BoxGeometry(0.42, 0.16, 0.32),
+      new T.MeshStandardMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.85, roughness: 0.25 })
+    );
+    wagoBody.position.set(-0.62, 0.1, 0.42);
+    this._registerPartMesh('psu_12v', wagoBody);
+    psu12Group.add(wagoBody);
+
+    [-0.12, 0, 0.12].forEach((dx) => {
+      const lever = new T.Mesh(
+        new T.BoxGeometry(0.08, 0.09, 0.18),
+        new T.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35 })
+      );
+      lever.position.set(-0.62 + dx, 0.21, 0.42);
+      this._registerPartMesh('psu_12v', lever);
+      psu12Group.add(lever);
+    });
+
+    const psu12Lbl = this._makeLabelSprite('12V 5A PSU + WAGO GND', '#26170b', '#f97316', '#ffedd5');
+    psu12Lbl.position.set(0.15, 0.92, 0);
+    psu12Group.add(psu12Lbl);
+    this.scene.add(psu12Group);
   }
 
   _buildDiverterGatesAndChutes() {
@@ -824,6 +1004,7 @@ export class LeafSorter3D {
       );
       servoBody.position.set(gx - 0.72, BELT_TOP_Y + 0.22, -1.36);
       servoBody.castShadow = true;
+      this._registerPartMesh('servos', servoBody);
       this.scene.add(servoBody);
 
       // Colored status cap on servo
@@ -832,6 +1013,7 @@ export class LeafSorter3D {
         new T.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.3 })
       );
       cap.position.set(gx - 0.72, BELT_TOP_Y + 0.48, -1.36);
+      this._registerPartMesh('servos', cap);
       this.scene.add(cap);
 
       // Pivoting Aluminum Sweeper Paddle hinged upstream at (gx - 0.72, z = -1.16)
@@ -847,6 +1029,7 @@ export class LeafSorter3D {
       );
       paddle.position.set(armLength / 2, 0, 0);
       paddle.castShadow = true;
+      this._registerPartMesh('servos', paddle);
       pivot.add(paddle);
 
       // Colored silicone bumper strip on front face of paddle
@@ -855,6 +1038,7 @@ export class LeafSorter3D {
         new T.MeshStandardMaterial({ color: col, roughness: 0.5 })
       );
       bumper.position.set(armLength / 2, -0.09, 0.02);
+      this._registerPartMesh('servos', bumper);
       pivot.add(bumper);
 
       this.scene.add(pivot);
@@ -889,6 +1073,190 @@ export class LeafSorter3D {
         this.scene.add(lip);
       });
     });
+  }
+
+  _buildWiringHarness3D() {
+    const T = this.THREE;
+    this.wiresGroup = new T.Group();
+    this.wireRegistry = {};
+
+    const addWire = (id, pts, colorHex, radius = 0.024, partId = null) => {
+      const vecs = pts.map(([x, y, z]) => new T.Vector3(x, y, z));
+      const curve = new T.CatmullRomCurve3(vecs);
+      const geo = new T.TubeGeometry(curve, Math.max(18, pts.length * 7), radius, 7, false);
+      const mat = new T.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 0.22,
+        roughness: 0.42,
+        metalness: 0.1
+      });
+      const mesh = new T.Mesh(geo, mat);
+      this.wiresGroup.add(mesh);
+      if (partId) {
+        this._registerPartMesh(partId, mesh, true);
+      }
+      this.wireRegistry[id] = {
+        curve,
+        mesh,
+        baseColor: colorHex,
+        glowUntil: 0
+      };
+    };
+
+    // 1. Camera Module 3 -> Raspberry Pi 5 (CSI-2 22-to-15p Amber Ribbon)
+    addWire(
+      'cam_to_pi',
+      [
+        [CAMERA_X, BELT_TOP_Y + 1.88, -0.15],
+        [CAMERA_X, BELT_TOP_Y + 1.92, -1.35],
+        [-2.62, 2.25, -2.02],
+        [-2.55, 1.62, -2.42]
+      ],
+      0xf59e0b,
+      0.036,
+      'csi_cable'
+    );
+
+    // 2. IR Break-Beam Receiver -> Raspberry Pi 5 GPIO 17 (Purple signal wire)
+    addWire(
+      'ir_to_pi',
+      [
+        [IR_SENSOR_X, BELT_TOP_Y + 0.14, -1.32],
+        [IR_SENSOR_X, 1.56, -1.95],
+        [-2.85, 1.62, -2.85],
+        [-2.55, 1.66, -2.91]
+      ],
+      0xc084fc,
+      0.024
+    );
+
+    // 3. Raspberry Pi 5 GPIO 2/3 -> PCA9685 I2C Bus (Sky Blue SDA/SCL)
+    addWire(
+      'pi_to_pca',
+      [
+        [-2.25, 1.66, -2.91],
+        [-1.8, 1.72, -3.02],
+        [-1.35, 1.68, -2.88],
+        [-1.18, 1.62, -2.63]
+      ],
+      0x38bdf8,
+      0.025
+    );
+
+    // 4. PCA9685 Ch0 / Ch1 / Ch2 -> 3× MG996R Servos (Green, Amber, Red)
+    const servoWireSpecs = [
+      { id: 'pca_to_servo0', gx: GATE_X[0], color: 0x10b981, zOff: -1.72 },
+      { id: 'pca_to_servo1', gx: GATE_X[1], color: 0xf59e0b, zOff: -1.66 },
+      { id: 'pca_to_servo2', gx: GATE_X[2], color: 0xef4444, zOff: -1.60 }
+    ];
+    servoWireSpecs.forEach((s) => {
+      addWire(
+        s.id,
+        [
+          [-0.78, 1.62, -2.55],
+          [-0.65, 1.56, s.zOff],
+          [s.gx - 0.85, 1.56, s.zOff],
+          [s.gx - 0.72, BELT_TOP_Y + 0.24, -1.44]
+        ],
+        s.color,
+        0.023
+      );
+    });
+
+    // 5. Raspberry Pi 5 GPIO 18/13/23/24/25 -> TB6612FNG Motor Driver (Cyan PWM bundle)
+    addWire(
+      'pi_to_tb',
+      [
+        [-2.05, 1.66, -2.91],
+        [-1.1, 1.76, -3.16],
+        [-0.35, 1.72, -3.02],
+        [-0.18, 1.62, -2.63]
+      ],
+      0x22d3ee,
+      0.024
+    );
+
+    // 6. TB6612FNG Ch A -> Main Conveyor 12V Gearmotor (Blue)
+    addWire(
+      'tb_to_main_motor',
+      [
+        [0.05, 1.60, -2.52],
+        [0.5, 1.48, -1.86],
+        [4.0, 1.48, -1.86],
+        [MAIN_BELT_END_X, BELT_TOP_Y - 0.08, -1.78]
+      ],
+      0x38bdf8,
+      0.026
+    );
+
+    // 7. TB6612FNG Ch B -> Slow Singulator 12V Gearmotor (Teal)
+    addWire(
+      'tb_to_feed_motor',
+      [
+        [-0.15, 1.60, -2.42],
+        [-1.8, 1.48, -1.96],
+        [-4.5, 1.62, -1.82],
+        [-6.05, 1.82, -1.58]
+      ],
+      0x2dd4bf,
+      0.026
+    );
+
+    // 8. 5V 6A Servo PSU (+ 1000µF Cap) -> PCA9685 V+ Rail (Thick Red)
+    addWire(
+      'psu5v_to_pca',
+      [
+        [-3.63, 1.62, -2.55],
+        [-2.9, 1.54, -2.02],
+        [-1.78, 1.58, -2.18],
+        [-1.56, 1.64, -2.58]
+      ],
+      0xef4444,
+      0.03
+    );
+
+    // 9. 12V 5A PSU -> TB6612FNG VM (Thick Orange)
+    addWire(
+      'psu12v_to_tb',
+      [
+        [0.92, 1.64, -2.55],
+        [0.52, 1.66, -2.58],
+        [0.10, 1.64, -2.62]
+      ],
+      0xf97316,
+      0.03
+    );
+
+    // 10. 12V 5A PSU -> 5500K COB LED Hood Strip (Warm Yellow)
+    addWire(
+      'psu12v_to_led',
+      [
+        [1.1, 1.68, -2.25],
+        [0.1, 2.25, -1.78],
+        [-1.8, 3.25, -1.35],
+        [CAMERA_X, BELT_TOP_Y + 1.9, -1.16]
+      ],
+      0xfde047,
+      0.022
+    );
+
+    // 11. Common Star Ground Bus via WAGO 221 (Silver-Gray tying 5V PSU, Pi, PCA9685, TB6612, 12V PSU)
+    addWire(
+      'star_gnd',
+      [
+        [-3.82, 1.52, -2.22],
+        [-2.55, 1.52, -2.12],
+        [-1.18, 1.52, -2.12],
+        [-0.18, 1.52, -2.12],
+        [0.63, 1.56, -2.13],
+        [1.05, 1.56, -2.28]
+      ],
+      0x94a3b8,
+      0.028
+    );
+
+    this.scene.add(this.wiresGroup);
   }
 
   _buildCollectionBoxes() {
@@ -1035,6 +1403,8 @@ export class LeafSorter3D {
           this.cb.onBoxClick3D(hitData.slotKey);
         } else if (hitData.interactType === 'hopper' && this.cb.onHopperClick3D) {
           this.cb.onHopperClick3D();
+        } else if (hitData.interactType === 'hardware-part' && hitData.partId && this.cb.onPartClick3D) {
+          this.cb.onPartClick3D(hitData.partId);
         }
       }
     });
@@ -1057,13 +1427,112 @@ export class LeafSorter3D {
   setCameraPreset(presetName) {
     const preset = CAM_PRESETS[presetName];
     if (!preset || !this.camera || !this.controls) return;
+    this.focusCameraTo(preset.pos, preset.target);
+  }
+
+  focusCameraTo(posArr, targetArr) {
+    if (!this.camera || !this.controls) return;
     this.camAnim = {
       startPos: this.camera.position.clone(),
-      endPos: new this.THREE.Vector3(...preset.pos),
+      endPos: new this.THREE.Vector3(...posArr),
       startTarget: this.controls.target.clone(),
-      endTarget: new this.THREE.Vector3(...preset.target),
+      endTarget: new this.THREE.Vector3(...targetArr),
       progress: 0
     };
+  }
+
+  /* ------------------------------------------------------------------------
+     INTERACTIVE BOM PART HIGHLIGHTING & 3D WIRING CONTROLS
+     ------------------------------------------------------------------------ */
+  togglePartHighlight(partId) {
+    const next = !this.highlightedParts.has(partId);
+    this.setPartHighlight(partId, next);
+    return next;
+  }
+
+  setPartHighlight(partId, highlighted) {
+    if (!this.partMeshes[partId]) return;
+    if (highlighted) {
+      this.highlightedParts.add(partId);
+    } else {
+      this.highlightedParts.delete(partId);
+    }
+    this._refreshPartHighlights();
+  }
+
+  clearPartHighlights() {
+    this.highlightedParts.clear();
+    this._refreshPartHighlights();
+  }
+
+  highlightAllParts() {
+    Object.keys(this.partMeshes).forEach((id) => this.highlightedParts.add(id));
+    this._refreshPartHighlights();
+  }
+
+  setXRayDim(enabled) {
+    this.xrayDim = Boolean(enabled);
+    this._refreshPartHighlights();
+  }
+
+  setWiresVisible(visible) {
+    this.wiresVisible = Boolean(visible);
+    if (this.wiresGroup) this.wiresGroup.visible = this.wiresVisible;
+  }
+
+  _refreshPartHighlights() {
+    const T = this.THREE;
+    if (!T || !this.scene) return;
+
+    // Clear old highlight bounding helpers
+    for (const helperGroup of this.highlightHelpers.values()) {
+      this.scene.remove(helperGroup);
+    }
+    this.highlightHelpers.clear();
+
+    const anyHighlighted = this.highlightedParts.size > 0;
+
+    Object.entries(this.partMeshes).forEach(([partId, entries]) => {
+      const isHi = this.highlightedParts.has(partId);
+      const box = new T.Box3();
+      let hasBox = false;
+
+      entries.forEach((entry) => {
+        const mat = entry.mesh.material;
+        if (!mat) return;
+        if (isHi) {
+          if (mat.emissive) {
+            mat.emissive.setHex(0x38bdf8);
+            mat.emissiveIntensity = 0.78;
+          }
+          mat.transparent = entry.origTransparent;
+          mat.opacity = entry.origOpacity;
+          entry.mesh.updateWorldMatrix(true, false);
+          box.expandByObject(entry.mesh);
+          hasBox = true;
+        } else {
+          if (mat.emissive && entry.origEmissive) {
+            mat.emissive.copy(entry.origEmissive);
+            mat.emissiveIntensity = entry.origEmissiveIntensity;
+          }
+          if (this.xrayDim && anyHighlighted) {
+            mat.transparent = true;
+            mat.opacity = Math.min(entry.origOpacity, 0.2);
+          } else {
+            mat.transparent = entry.origTransparent;
+            mat.opacity = entry.origOpacity;
+          }
+        }
+        mat.needsUpdate = true;
+      });
+
+      if (isHi && hasBox && !box.isEmpty()) {
+        box.expandByScalar(0.08);
+        const helper = new T.Box3Helper(box, 0x38bdf8);
+        this.scene.add(helper);
+        this.highlightHelpers.set(partId, helper);
+      }
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -1084,6 +1553,10 @@ export class LeafSorter3D {
 
   setRunning(isRunning) {
     this.running = isRunning;
+    if (!isRunning) this.snapHoldCount = 0;
+    this._spawnWirePulse('pi_to_tb', isRunning ? 0x22d3ee : 0xef4444, isRunning ? 'Pi 5 → TB6612FNG (PWM ON)' : 'Pi 5 → TB6612FNG (PWM STOP)', 0.26);
+    this._spawnWirePulse('tb_to_main_motor', isRunning ? 0x38bdf8 : 0xef4444, isRunning ? 'TB6612 → Main Motor (12V)' : 'TB6612 → Main Motor (0V)', 0.34);
+    this._spawnWirePulse('tb_to_feed_motor', isRunning ? 0x2dd4bf : 0xef4444, isRunning ? 'TB6612 → Feeder Motor (12V)' : 'TB6612 → Feeder Motor (0V)', 0.34);
     this._log(isRunning ? '[MOTOR] TB6612FNG ChA+ChB ON — Conveyor & Singulator running' : '[MOTOR] Conveyor belt PAUSED', 'ok');
     this._emitState();
   }
@@ -1195,6 +1668,9 @@ export class LeafSorter3D {
 
   resetSimulation() {
     this.running = false;
+    this.snapHoldCount = 0;
+    this.beltClock = 0;
+    this.lastFeedBeltTime = -10;
     this.hopperQueue = [];
     this._rebuildHopperVisuals();
     this.leaves.forEach((l) => this.scene.remove(l.mesh));
@@ -1212,7 +1688,7 @@ export class LeafSorter3D {
     ['lot1', 'lot2', 'lot3', 'reject'].forEach((k) => this.emptyBox(k));
     this.stats = { scanned: 0, sortedCorrect: 0, sortedWrong: 0, rejected: 0, spilled: 0 };
     this.drawPipStandby();
-    this._log('[SYS] Simulation reset — belt stopped & all boxes cleared', 'ws');
+    this._log('[SYS] Simulation reset — belt stopped, BeltClock=0.00s & all boxes cleared', 'ws');
     this._emitState();
   }
 
@@ -1244,10 +1720,10 @@ export class LeafSorter3D {
   _spawnLeafFromHopper(forceImmediate = false) {
     if (!this.hopperQueue.length || !this.leafGeometry) return;
     const gapSec = Math.max(0.18, this.config.SINGULATOR_GAP_MS / 1000);
-    if (!forceImmediate && this.simTime - this.lastFeedTime < gapSec) return;
+    if (!forceImmediate && this.beltClock - this.lastFeedBeltTime < gapSec) return;
 
     const trueLot = this.hopperQueue.shift();
-    this.lastFeedTime = this.simTime;
+    this.lastFeedBeltTime = this.beltClock;
     this._rebuildHopperVisuals();
 
     const mesh = new this.THREE.Mesh(this.leafGeometry, this.leafMaterials[trueLot]);
@@ -1278,79 +1754,138 @@ export class LeafSorter3D {
     });
   }
 
-  _spawnSignalPulse(startVec, endVec, colorHex, duration = 0.24) {
+  _spawnWirePulse(wireId, colorHex, signalLabel = null, duration = 0.28, reverse = false) {
     const T = this.THREE;
-    const mesh = new T.Mesh(
-      new T.SphereGeometry(0.095, 10, 10),
-      new T.MeshBasicMaterial({ color: colorHex })
+    const wire = this.wireRegistry[wireId];
+    if (!wire || !this.scene) return;
+
+    // Emit live signal event for the 3D Signal Bus HUD ticker
+    if (signalLabel && this.cb.onSignalEvent) {
+      const hexStr = '#' + colorHex.toString(16).padStart(6, '0');
+      this.cb.onSignalEvent({ wireId, label: signalLabel, color: hexStr });
+    }
+
+    if (!this.wiresVisible) return;
+
+    // Briefly brighten the physical wire sheath while signal passes through it
+    wire.glowUntil = Math.max(wire.glowUntil, this.simTime + duration + 0.12);
+
+    const group = new T.Group();
+    const core = new T.Mesh(
+      new T.SphereGeometry(0.082, 10, 10),
+      new T.MeshBasicMaterial({ color: 0xffffff })
     );
-    mesh.position.copy(startVec);
-    this.scene.add(mesh);
+    const halo = new T.Mesh(
+      new T.SphereGeometry(0.145, 10, 10),
+      new T.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.65 })
+    );
+    group.add(core);
+    group.add(halo);
+    group.position.copy(wire.curve.getPointAt(reverse ? 1 : 0));
+    this.scene.add(group);
+
     this.pulses.push({
-      mesh,
-      start: startVec.clone(),
-      end: endVec.clone(),
+      mesh: group,
+      curve: wire.curve,
+      reverse,
       t: 0,
       duration
     });
   }
 
   /* ------------------------------------------------------------------------
-     VISION INSPECTION + PYTHON DECISION PIPELINE
+     VISION INSPECTION + SYNCHRONIZED STOP & SNAP + PYTHON DECISION PIPELINE
      ------------------------------------------------------------------------ */
   _onIRTriggered(leaf) {
     leaf.irTriggered = true;
-    this._log(`[IR] GPIO17 beam broken by Leaf #${leaf.id} — waiting ${this.config.CAPTURE_DELAY_MS}ms for camera center`, 'ws');
+    this._log(`[IR] GPIO17 beam broken by Leaf #${leaf.id} — advancing ${this.config.CAPTURE_DELAY_MS}ms belt-time to lens center`, 'ws');
 
-    // Visual pulse from IR sensor to Raspberry Pi 5
-    this._spawnSignalPulse(
-      new this.THREE.Vector3(IR_SENSOR_X, BELT_TOP_Y + 0.14, -1.26),
-      new this.THREE.Vector3(-2.5, 1.65, -2.5),
-      0xef4444,
-      0.16
-    );
+    // Animated purple pulse traveling along physical IR wire -> Raspberry Pi 5 GPIO 17
+    this._spawnWirePulse('ir_to_pi', 0xc084fc, `IR Sensor → Pi 5 (GPIO 17 · Leaf #${leaf.id})`, 0.24);
 
-    const captureAt = this.simTime + Math.max(0, this.config.CAPTURE_DELAY_MS / 1000);
+    const captureDelaySec = Math.max(0, (this.config.CAPTURE_DELAY_MS || 0) / 1000);
+    const useBeltClock = Boolean(this.config.SYNC_GATES_TO_BELT_CLOCK);
+
     this.scheduledActions.push({
-      at: captureAt,
-      fn: () => this._captureAndInspectLeaf(leaf)
+      clock: useBeltClock ? 'belt' : 'wall',
+      at: (useBeltClock ? this.beltClock : this.simTime) + captureDelaySec,
+      fn: () => {
+        if (leaf.phase !== 'belt') return;
+        if (this.config.MODE_PAUSE_ON_CAPTURE) {
+          this._beginStopAndSnapCapture(leaf);
+        } else {
+          this._captureAndInspectLeaf(leaf, false);
+        }
+      }
     });
   }
 
-  _captureAndInspectLeaf(leaf) {
+  _beginStopAndSnapCapture(leaf) {
+    const settleSec = Math.max(0.03, (this.config.STOP_SETTLE_MS || 120) / 1000);
+    const holdSec = Math.max(0.04, (this.config.SNAP_HOLD_MS || 140) / 1000);
+
+    // 1. Halt both Main Conveyor & Singulator Feeder in lockstep (freezes beltClock!)
+    this.snapHoldCount++;
+    this._spawnWirePulse('pi_to_tb', 0xef4444, 'Pi 5 → TB6612FNG (STOP BELT · SNAP)', 0.2);
+    this._spawnWirePulse('tb_to_main_motor', 0xef4444, 'TB6612 → Main Motor (HALT)', 0.26);
+    this._spawnWirePulse('tb_to_feed_motor', 0xef4444, 'TB6612 → Feeder Motor (HALT)', 0.26);
+    this._log(
+      `[STOP&SNAP] Belt HALTED (BeltClock frozen @ ${this.beltClock.toFixed(2)}s) — settling ${this.config.STOP_SETTLE_MS}ms before still capture`,
+      'ws'
+    );
+
+    // 2. Wait STOP_SETTLE_MS (wall clock) so leaf stops vibrating completely, then snap!
+    this.scheduledActions.push({
+      clock: 'wall',
+      at: this.simTime + settleSec,
+      fn: () => {
+        this._captureAndInspectLeaf(leaf, true);
+      }
+    });
+
+    // 3. Hold SNAP_HOLD_MS (wall clock) for inference, then resume belt & BeltClock together!
+    this.scheduledActions.push({
+      clock: 'wall',
+      at: this.simTime + settleSec + holdSec,
+      fn: () => {
+        this.snapHoldCount = Math.max(0, this.snapHoldCount - 1);
+        if (this.snapHoldCount === 0 && this.running) {
+          this._spawnWirePulse('pi_to_tb', 0x22d3ee, 'Pi 5 → TB6612FNG (RESUME BELT)', 0.2);
+          this._spawnWirePulse('tb_to_main_motor', 0x38bdf8, 'TB6612 → Main Motor (RESUME)', 0.28);
+          this._spawnWirePulse('tb_to_feed_motor', 0x2dd4bf, 'TB6612 → Feeder Motor (RESUME)', 0.28);
+          this._log(`[STOP&SNAP] Belt RESUMED cleanly (BeltClock @ ${this.beltClock.toFixed(2)}s)`, 'ok');
+        }
+      }
+    });
+  }
+
+  _captureAndInspectLeaf(leaf, isStillSnap = false) {
     if (leaf.phase !== 'belt') return;
     leaf.captured = true;
-    this.cameraFlashUntil = this.simTime + 0.14;
+    this.cameraFlashUntil = this.simTime + 0.16;
     this.stats.scanned++;
 
-    // Optional Stop-and-Snap mode pauses belt briefly while taking sharp photo
-    if (this.config.MODE_PAUSE_ON_CAPTURE) {
-      this.pauseBeltUntil = this.simTime + 0.26;
-    }
-
     // Check physical capture quality!
-    // 1) Framing offset from CAMERA_X (if CAPTURE_DELAY_MS was badly edited)
     const framingOffsetCm = Math.abs(leaf.mesh.position.x - CAMERA_X) * UNIT_CM;
     const offCenter = framingOffsetCm > 7.5;
 
-    // 2) Double-leaf clumping (if SINGULATOR_GAP_MS is too short, another leaf is also inside the 16 cm camera ROI!)
     const overlapping = this.leaves.some(
       (other) => other.id !== leaf.id && other.phase === 'belt' && Math.abs(other.mesh.position.x - CAMERA_X) < 1.15
     );
 
-    // 3) Motion blur (if BELT_SPEED_CM_S > 42 and not in stop-and-snap mode)
-    const motionBlur = !this.config.MODE_PAUSE_ON_CAPTURE && this.config.BELT_SPEED_CM_S > 42;
+    // Zero motion blur when Stop & Snap stopped the belt!
+    const motionBlur = !isStillSnap && !this.config.MODE_PAUSE_ON_CAPTURE && this.config.BELT_SPEED_CM_S > 42;
 
-    // Visual pulse from Pi Camera -> Raspberry Pi 5
-    this._spawnSignalPulse(
-      new this.THREE.Vector3(CAMERA_X, BELT_TOP_Y + 1.85, 0),
-      new this.THREE.Vector3(-2.55, 1.65, -2.5),
-      0x38bdf8,
-      0.18
+    // Animated CSI-2 ribbon pulse from Pi Camera Module 3 -> Raspberry Pi 5
+    this._spawnWirePulse(
+      'cam_to_pi',
+      0xf59e0b,
+      isStillSnap ? 'Camera V3 → Pi 5 (CSI-2 Still Frame · 0% Blur)' : 'Camera V3 → Pi 5 (CSI-2 Live Frame)',
+      0.26
     );
+    this._spawnWirePulse('psu12v_to_led', 0xfef08a, null, 0.22);
 
     if (this.processMode === 'learning') {
-      // PHASE 1: LEARNING PROCESS — capture MobileNet embedding into active trainTarget
       if (overlapping) {
         this._drawPipCapture(leaf, 'DOUBLE LEAF!', 0.42, { offCenter, overlapping, motionBlur });
         this._log(`[AI WARN] Leaf #${leaf.id} overlapped under lens! Increase SINGULATOR_GAP_MS for clean training data.`, 'warn');
@@ -1360,7 +1895,7 @@ export class LeafSorter3D {
         this._drawPipCapture(
           leaf,
           `SAVED → ${this.trainTarget.toUpperCase()}`,
-          mismatch ? 0.61 : 0.96,
+          mismatch ? 0.61 : 0.97,
           { offCenter, overlapping, motionBlur, training: true }
         );
         this._log(
@@ -1375,19 +1910,16 @@ export class LeafSorter3D {
     }
 
     // PHASE 2: AI SORTING PROCESS
-    // Accuracy depends on whether this lot was trained in Phase 1 + capture conditions!
     const trainedCount = this.trainingSamples[leaf.trueLot] || 0;
     const totalTrainedLots = ['lot1', 'lot2', 'lot3'].filter((k) => (this.trainingSamples[k] || 0) >= 3).length;
 
     let predictedLot = leaf.trueLot;
-    let conf = 0.92 + (Math.random() - 0.5) * 0.08;
+    let conf = (isStillSnap ? 0.95 : 0.92) + (Math.random() - 0.5) * 0.06;
 
     if (totalTrainedLots === 0) {
-      // Completely untrained model! Random low confidence
       predictedLot = ['lot1', 'lot2', 'lot3'][Math.floor(Math.random() * 3)];
       conf = 0.36 + Math.random() * 0.24;
     } else if (trainedCount < 3) {
-      // This specific lot was never trained -> confuses it with one of the trained lots
       const trainedKeys = ['lot1', 'lot2', 'lot3'].filter((k) => (this.trainingSamples[k] || 0) >= 3);
       predictedLot = trainedKeys[Math.floor(Math.random() * trainedKeys.length)];
       conf = 0.52 + Math.random() * 0.22;
@@ -1441,53 +1973,62 @@ export class LeafSorter3D {
       return;
     }
 
-    // Distance read directly from user's editable GATE_POSITIONS_CM!
     const distCm = Number(
       (this.config.GATE_POSITIONS_CM && this.config.GATE_POSITIONS_CM[targetRoute]) ??
       (gateObj.xPos - CAMERA_X) * UNIT_CM
     );
     const speedCmS = Math.max(2, this.config.BELT_SPEED_CM_S);
-    const pauseExtraSec = this.config.MODE_PAUSE_ON_CAPTURE ? 0.26 : 0;
     const travelSec = distCm / speedCmS;
-    const leadSec = 0.14; // open servo slightly ahead so paddle is positioned when leaf tip reaches it
+    const leadSec = 0.14;
     const offsetSec = (this.config.GATE_TIMING_OFFSET_MS || 0) / 1000;
-    const openAt = this.simTime + Math.max(0.02, travelSec - leadSec + offsetSec + pauseExtraSec);
+    const delaySec = Math.max(0.02, travelSec - leadSec + offsetSec);
     const holdSec = Math.max(0.08, (this.config.GATE_HOLD_MS || 500) / 1000);
 
+    // BeltClock sync ensures downstream gates stay 100% synced through any number of Stop & Snap pauses!
+    const syncBelt = Boolean(this.config.SYNC_GATES_TO_BELT_CLOCK);
+    const clockType = syncBelt ? 'belt' : 'wall';
+    const baseNow = syncBelt ? this.beltClock : this.simTime;
+    const openAt = baseNow + delaySec;
+
     this._log(
-      `[WS -> PI] Leaf #${leaf.id} (${predictedLot.toUpperCase()} ${Math.round(conf * 100)}%) -> PCA9685 Ch${channel} in ${Math.round((openAt - this.simTime) * 1000)}ms (hold ${this.config.GATE_HOLD_MS}ms)`,
+      `[WS -> PI] Leaf #${leaf.id} (${predictedLot.toUpperCase()} ${Math.round(conf * 100)}%) -> PCA9685 Ch${channel} in ${Math.round(delaySec * 1000)}ms (${syncBelt ? 'BeltClock SYNC' : 'wall-clock'})`,
       'ws'
     );
 
-    // Pulse Pi -> PCA9685
-    this._spawnSignalPulse(
-      new this.THREE.Vector3(-2.5, 1.62, -2.5),
-      new this.THREE.Vector3(-1.18, 1.62, -2.58),
-      LOT_COLORS[targetRoute]?.hex || 0xf59e0b,
-      0.16
-    );
+    const lotHex = LOT_COLORS[targetRoute]?.hex || 0xf59e0b;
+    // Animated I2C pulse from Raspberry Pi 5 -> PCA9685
+    this._spawnWirePulse('pi_to_pca', 0x38bdf8, `Pi 5 → PCA9685 (I2C Queue Ch${channel} · ${targetRoute.toUpperCase()})`, 0.24);
 
     // Schedule Servo Open
     this.scheduledActions.push({
+      clock: clockType,
       at: openAt,
       fn: () => {
         gateObj.targetAngle = this.config.GATE_OPEN_ANGLE;
         if (this.piLedI2c) this.piLedI2c.material.color.setHex(0xf59e0b);
-        this._spawnSignalPulse(
-          new this.THREE.Vector3(-1.18, 1.62, -2.5),
-          new this.THREE.Vector3(gateObj.xPos - 0.72, BELT_TOP_Y + 0.48, -1.36),
-          LOT_COLORS[targetRoute]?.hex || 0xf59e0b,
-          0.16
+        this._spawnWirePulse(
+          `pca_to_servo${channel}`,
+          lotHex,
+          `PCA9685 → MG996R Ch${channel} (OPEN ${this.config.GATE_OPEN_ANGLE}° · ${targetRoute.toUpperCase()})`,
+          0.26
         );
+        this._spawnWirePulse('psu5v_to_pca', 0xef4444, null, 0.22);
       }
     });
 
     // Schedule Servo Close
     this.scheduledActions.push({
+      clock: clockType,
       at: openAt + holdSec,
       fn: () => {
         gateObj.targetAngle = this.config.GATE_REST_ANGLE;
         if (this.piLedI2c) this.piLedI2c.material.color.setHex(0x64748b);
+        this._spawnWirePulse(
+          `pca_to_servo${channel}`,
+          0x94a3b8,
+          `PCA9685 → MG996R Ch${channel} (RETRACT ${this.config.GATE_REST_ANGLE}°)`,
+          0.22
+        );
       }
     });
 
@@ -1680,6 +2221,23 @@ export class LeafSorter3D {
 
     if (this.running) {
       this._stepPhysics(dt);
+    } else {
+      // Still animate wire pulses & highlights cleanly even while belt is paused
+      this._updateWirePulses(dt);
+    }
+
+    // Subtle emissive pulse on highlighted BOM parts so selected parts stand out
+    if (this.highlightedParts.size > 0) {
+      const pulse = 0.55 + Math.sin(now * 0.006) * 0.3;
+      this.highlightedParts.forEach((partId) => {
+        const entries = this.partMeshes[partId];
+        if (!entries) return;
+        entries.forEach((e) => {
+          if (e.mesh.material && e.mesh.material.emissive) {
+            e.mesh.material.emissiveIntensity = pulse;
+          }
+        });
+      });
     }
 
     // Update camera flash & IR beam visuals
@@ -1694,23 +2252,51 @@ export class LeafSorter3D {
     this.renderer.render(this.scene, this.camera);
   }
 
+  _updateWirePulses(dt) {
+    // Move animated data signal orbs along exact 3D wire curves
+    for (let i = this.pulses.length - 1; i >= 0; i--) {
+      const p = this.pulses[i];
+      p.t += dt / p.duration;
+      if (p.t >= 1) {
+        this.scene.remove(p.mesh);
+        this.pulses.splice(i, 1);
+      } else {
+        const u = p.reverse ? 1 - p.t : p.t;
+        p.mesh.position.copy(p.curve.getPointAt(Math.max(0, Math.min(1, u))));
+      }
+    }
+
+    // Decay wire sheath glow after signal passes
+    Object.values(this.wireRegistry).forEach((w) => {
+      if (!w.mesh || !w.mesh.material) return;
+      const isGlowing = this.simTime < w.glowUntil;
+      w.mesh.material.emissiveIntensity = isGlowing ? 1.35 : 0.22;
+    });
+  }
+
   _stepPhysics(dt) {
     this.simTime += dt;
 
-    // Run due scheduled actions (camera captures & servo actuations)
+    const beltPausedForSnap = this.snapHoldCount > 0;
+    const beltUnitsPerSec = beltPausedForSnap ? 0 : (this.config.BELT_SPEED_CM_S / UNIT_CM);
+    const feedUnitsPerSec = beltUnitsPerSec * Math.max(0.15, Math.min(0.95, this.config.FEED_SPEED_RATIO || 0.42));
+
+    // Advance BeltClock ONLY when the conveyor is physically moving!
+    if (!beltPausedForSnap) {
+      this.beltClock += dt;
+    }
+
+    // Run due scheduled actions (supporting BOTH wall-clock & belt-synchronized timers!)
     const remaining = [];
     for (const act of this.scheduledActions) {
-      if (this.simTime >= act.at) {
+      const currentClock = act.clock === 'belt' ? this.beltClock : this.simTime;
+      if (currentClock >= act.at) {
         act.fn();
       } else {
         remaining.push(act);
       }
     }
     this.scheduledActions = remaining;
-
-    const beltPausedForSnap = this.simTime < this.pauseBeltUntil;
-    const beltUnitsPerSec = beltPausedForSnap ? 0 : (this.config.BELT_SPEED_CM_S / UNIT_CM);
-    const feedUnitsPerSec = beltUnitsPerSec * Math.max(0.15, Math.min(0.95, this.config.FEED_SPEED_RATIO || 0.42));
 
     // Animate conveyor belt textures
     if (this.beltTexture && beltUnitsPerSec > 0) {
@@ -1745,17 +2331,7 @@ export class LeafSorter3D {
       g.pivot.rotation.y = -this.THREE.MathUtils.degToRad(g.currentAngle);
     }
 
-    // Move animated data signal pulses
-    for (let i = this.pulses.length - 1; i >= 0; i--) {
-      const p = this.pulses[i];
-      p.t += dt / p.duration;
-      if (p.t >= 1) {
-        this.scene.remove(p.mesh);
-        this.pulses.splice(i, 1);
-      } else {
-        p.mesh.position.lerpVectors(p.start, p.end, p.t);
-      }
-    }
+    this._updateWirePulses(dt);
 
     // Advance leaves & physically test IR beam + Diverter Gate collisions!
     let beamHitNow = false;

@@ -5,12 +5,10 @@ Connects https://avalet.github.io/leaf-sorter-web/ (via WebSocket :8765)
 to your physical Conveyor Belt, Singulator Feeder, IR Break-Beam Sensor,
 and 3× MG996R Servo Diverter Gates via PCA9685 + TB6612FNG.
 
-Hardware Setup:
-  - Raspberry Pi 5 (64-bit OS, I2C enabled) + Pi Camera Module 3 (CSI 0)
-  - PCA9685 16-Ch Servo Driver (I2C 0x40, external 5V 6A PSU on V+)
-  - 3× MG996R Servos on PCA9685 channels 0 (Lot 1), 1 (Lot 2), 2 (Lot 3)
-  - TB6612FNG Dual DC Motor Driver (Main Belt Ch A + Slow Singulator Ch B)
-  - 5mm IR Break-Beam Sensor on GPIO 17 (5 cm upstream of camera center)
+Supports BOTH:
+  - Continuous Flow (MODE_PAUSE_ON_CAPTURE = False)
+  - Synchronized Stop & Snap (MODE_PAUSE_ON_CAPTURE = True) with BeltClock
+    so downstream diverter gates freeze cleanly whenever the belt pauses!
 
 Run:
   python3 pi_sorter_server.py
@@ -33,19 +31,18 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 log = logging.getLogger("leafsort-pi")
 
 # ============================================================================
-# LIVE TUNABLE PARAMETERS & ROUTING LOGIC (Matches 3D Simulator Defaults)
+# LIVE TUNABLE PARAMETERS & ROUTING LOGIC
 # ============================================================================
+BELT_SPEED_CM_S = 26.0          # Main PVC belt speed (8 - 75 cm/s)
+FEED_SPEED_RATIO = 0.42         # Slow feeder ratio (< 1.0 pulls leaves apart)
+SINGULATOR_GAP_MS = 1350        # Delay between leaves (ms) to prevent overlap
 
-# 1. Conveyor & Singulator Speed / Leaf Spacing
-BELT_SPEED_CM_S = 26.0        # Main PVC belt speed (8 - 75 cm/s)
-FEED_SPEED_RATIO = 0.42       # Slow feeder ratio (< 1.0 pulls leaves apart)
-SINGULATOR_GAP_MS = 1350      # Target gap between leaves (ms)
+CAPTURE_DELAY_MS = 190          # 5 cm / 26 cm/s = ~192 ms to center leaf
+MODE_PAUSE_ON_CAPTURE = False   # True = Synchronized Stop & Snap (zero blur)
+STOP_SETTLE_MS = 120            # Wait after belt halts so leaf stops vibrating
+SNAP_HOLD_MS = 140              # Hold still while camera captures & AI grades
+SYNC_GATES_TO_BELT_CLOCK = True # Freeze gate countdown whenever belt stops!
 
-# 2. IR Break-Beam (GPIO 17) -> Camera Center Timing
-CAPTURE_DELAY_MS = 190        # 5 cm / 26 cm/s = ~192 ms to center leaf
-MODE_PAUSE_ON_CAPTURE = False # True = briefly pause belt for sharp photo
-
-# 3. Servo Diverter Gates (PCA9685 I2C Channels 0, 1, 2)
 GATE_POSITIONS_CM = {
     "lot1": 32.0,   # Distance from camera lens to Gate 1 (cm)
     "lot2": 58.0,   # Distance from camera lens to Gate 2 (cm)
@@ -56,17 +53,15 @@ LOT_TO_CHANNEL = {
     "lot2": 1,      # MG996R Ch 1 -> Box 2 (Lot 2)
     "lot3": 2,      # MG996R Ch 2 -> Box 3 (Lot 3)
 }
-GATE_TIMING_OFFSET_MS = 0     # Calibration nudge (-700 to +700 ms)
-GATE_HOLD_MS = 540            # Time paddle holds across belt (ms)
-GATE_OPEN_ANGLE = 52          # Sweep angle across belt (deg, 0-80)
-GATE_REST_ANGLE = 0           # Retracted angle flush with rail (deg)
+GATE_TIMING_OFFSET_MS = 0       # Calibration nudge (-700 to +700 ms)
+GATE_HOLD_MS = 540              # Time paddle holds across belt (ms)
+GATE_OPEN_ANGLE = 52            # Sweep angle across belt (deg, 0-80)
+GATE_REST_ANGLE = 0             # Retracted angle flush with rail (deg)
 
-# 4. AI Sorting Decision Logic (runs on every leaf verdict)
-MIN_CONFIDENCE = 0.72         # Below this -> Reject / Unsure bin
+MIN_CONFIDENCE = 0.72           # Below this -> Reject / Unsure bin
 
 
 def route_leaf(lot, confidence, uniformity):
-    """Return 'lot1', 'lot2', 'lot3', or None (for Reject bin)."""
     if confidence < MIN_CONFIDENCE:
         return None
     if lot == "lot1" and uniformity < 55:
@@ -92,11 +87,44 @@ PIN_MOTOR_STBY = 25     # Pin 22 — TB6612FNG STBY (HIGH = motors enabled)
 MAX_BELT_CM_S = 60.0    # Measured belt speed at 100% PWM duty cycle
 
 
+class BeltClock:
+    """Tracks cumulative running belt seconds so Stop & Snap pauses never desync gates."""
+
+    def __init__(self):
+        self._accumulated_s = 0.0
+        self._running_since = None
+
+    def set_moving(self, moving: bool):
+        now = time.monotonic()
+        if moving and self._running_since is None:
+            self._running_since = now
+        elif not moving and self._running_since is not None:
+            self._accumulated_s += now - self._running_since
+            self._running_since = None
+
+    def now(self) -> float:
+        if self._running_since is None:
+            return self._accumulated_s
+        return self._accumulated_s + (time.monotonic() - self._running_since)
+
+    async def sleep_belt(self, duration_s: float):
+        """Sleeps until the conveyor belt has actually moved for duration_s seconds."""
+        if duration_s <= 0:
+            return
+        target = self.now() + duration_s
+        while self.now() < target:
+            remaining = target - self.now()
+            await asyncio.sleep(min(0.01, max(0.004, remaining)))
+
+
 class SorterHardware:
     def __init__(self, loop: asyncio.AbstractEventLoop):
         self.loop = loop
         self.clients = set()
         self.belt_running = False
+        self.belt_paused_for_snap = False
+        self.belt_clock = BeltClock()
+        self._snap_lock = asyncio.Lock()
         self.mode = "sorting"  # "learning" or "sorting"
 
         if HARDWARE_AVAILABLE:
@@ -121,29 +149,61 @@ class SorterHardware:
             self.kit = None
             log.warning("Running in DRY-RUN mode (gpiozero/servokit not installed on this host)")
 
-    def set_belt_running(self, running: bool):
-        self.belt_running = running
-        main_duty = min(1.0, max(0.0, BELT_SPEED_CM_S / MAX_BELT_CM_S)) if running else 0.0
-        feed_duty = min(1.0, main_duty * FEED_SPEED_RATIO) if running else 0.0
+    def _apply_motor_outputs(self):
+        moving = self.belt_running and not self.belt_paused_for_snap
+        self.belt_clock.set_moving(moving)
+        main_duty = min(1.0, max(0.0, BELT_SPEED_CM_S / MAX_BELT_CM_S)) if moving else 0.0
+        feed_duty = min(1.0, main_duty * FEED_SPEED_RATIO) if moving else 0.0
         if HARDWARE_AVAILABLE:
             self.main_pwm.value = main_duty
             self.feed_pwm.value = feed_duty
-        log.info("Belt %s (main=%.0f%%, singulator=%.0f%%)", "ON" if running else "STOPPED", main_duty * 100, feed_duty * 100)
+        log.info(
+            "Motors %s (main=%.0f%%, singulator=%.0f%%, belt_clk=%.2fs)",
+            "MOVING" if moving else ("SNAP-HOLD" if self.belt_paused_for_snap else "STOPPED"),
+            main_duty * 100,
+            feed_duty * 100,
+            self.belt_clock.now(),
+        )
+
+    def set_belt_running(self, running: bool):
+        self.belt_running = running
+        if not running:
+            self.belt_paused_for_snap = False
+        self._apply_motor_outputs()
 
     def _on_ir_beam_broken(self):
         """Called by gpiozero interrupt thread when a leaf breaks the IR beam."""
-        log.info("[IR] Leaf leading edge detected -> waiting %dms for lens center", CAPTURE_DELAY_MS)
+        log.info("[IR] Leaf leading edge detected -> waiting %dms belt-time for lens center", CAPTURE_DELAY_MS)
         asyncio.run_coroutine_threadsafe(self._notify_capture_ready(), self.loop)
 
     async def _notify_capture_ready(self):
-        await asyncio.sleep(CAPTURE_DELAY_MS / 1000.0)
+        # Advance leaf exactly to camera center using BeltClock
+        await self.belt_clock.sleep_belt(CAPTURE_DELAY_MS / 1000.0)
         if MODE_PAUSE_ON_CAPTURE and self.belt_running:
-            self.set_belt_running(False)
-            await self.broadcast({"event": "ir_trigger", "paused": True, "ts": int(time.time() * 1000)})
-            await asyncio.sleep(0.26)
-            self.set_belt_running(True)
+            async with self._snap_lock:
+                # 1. Halt both Main Belt & Singulator (freezes BeltClock!)
+                self.belt_paused_for_snap = True
+                self._apply_motor_outputs()
+                # 2. Settle vibration before snapping still photo
+                await asyncio.sleep(STOP_SETTLE_MS / 1000.0)
+                await self.broadcast({
+                    "event": "ir_trigger",
+                    "paused": True,
+                    "belt_clock": round(self.belt_clock.now(), 4),
+                    "ts": int(time.time() * 1000),
+                })
+                # 3. Hold still while browser classifies frame
+                await asyncio.sleep(SNAP_HOLD_MS / 1000.0)
+                # 4. Resume belt & BeltClock in lockstep
+                self.belt_paused_for_snap = False
+                self._apply_motor_outputs()
         else:
-            await self.broadcast({"event": "ir_trigger", "paused": False, "ts": int(time.time() * 1000)})
+            await self.broadcast({
+                "event": "ir_trigger",
+                "paused": False,
+                "belt_clock": round(self.belt_clock.now(), 4),
+                "ts": int(time.time() * 1000),
+            })
 
     async def broadcast(self, payload: dict):
         if not self.clients:
@@ -169,12 +229,29 @@ class SorterHardware:
             lead_s = 0.14  # Start swinging servo slightly ahead of leaf arrival
             delay_s = max(0.0, travel_s - lead_s + (GATE_TIMING_OFFSET_MS / 1000.0))
 
-        log.info("[PCA9685] Scheduled Ch%d (%s) in %.0fms, hold %dms @ %d°", ch, lot_key, delay_s * 1000, GATE_HOLD_MS, GATE_OPEN_ANGLE)
-        await asyncio.sleep(delay_s)
+        log.info(
+            "[PCA9685] Scheduled Ch%d (%s) in %.0fms (%s), hold %dms @ %d°",
+            ch,
+            lot_key,
+            delay_s * 1000,
+            "BeltClock-SYNC" if SYNC_GATES_TO_BELT_CLOCK else "wall-clock",
+            GATE_HOLD_MS,
+            GATE_OPEN_ANGLE,
+        )
+
+        if SYNC_GATES_TO_BELT_CLOCK and not manual_test:
+            await self.belt_clock.sleep_belt(delay_s)
+        else:
+            await asyncio.sleep(delay_s)
 
         if HARDWARE_AVAILABLE:
             self.kit.servo[ch].angle = GATE_OPEN_ANGLE
-        await asyncio.sleep(GATE_HOLD_MS / 1000.0)
+
+        if SYNC_GATES_TO_BELT_CLOCK and not manual_test:
+            await self.belt_clock.sleep_belt(GATE_HOLD_MS / 1000.0)
+        else:
+            await asyncio.sleep(GATE_HOLD_MS / 1000.0)
+
         if HARDWARE_AVAILABLE:
             self.kit.servo[ch].angle = GATE_REST_ANGLE
 

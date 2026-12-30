@@ -238,6 +238,9 @@
             <button type="button" class="sim-subtab active" id="subtab-lab" data-subtab="lab" role="tab" aria-selected="true" tabindex="0">
               3D Simulator &amp; Live Code
             </button>
+            <button type="button" class="sim-subtab" id="subtab-alternatives" data-subtab="alternatives" role="tab" aria-selected="false" tabindex="-1">
+              5 Sorting Setups
+            </button>
             <button type="button" class="sim-subtab" id="subtab-setup" data-subtab="setup" role="tab" aria-selected="false" tabindex="-1">
               App ↔ Pi Setup
             </button>
@@ -304,13 +307,21 @@
                   </div>
                 </div>
 
-                <!-- Floating Camera Views -->
-                <div class="cam-presets" role="group" aria-label="3D camera angles">
+                <!-- Floating Camera Views + 3D Wire/Highlight Toggles -->
+                <div class="cam-presets" role="group" aria-label="3D camera angles and overlays">
                   <button type="button" class="cam-btn active" data-cam="overview">Overview</button>
                   <button type="button" class="cam-btn" data-cam="singulator">Singulator</button>
                   <button type="button" class="cam-btn" data-cam="camera">Vision Hood</button>
                   <button type="button" class="cam-btn" data-cam="gates">Diverter Gates</button>
                   <button type="button" class="cam-btn" data-cam="top">Top-Down</button>
+                  <button type="button" class="cam-btn toggle-on" id="btnToggleWires" title="Show/hide 3D wires and live signal pulses">⚡ Wires</button>
+                  <button type="button" class="cam-btn" id="btnToggleXray" title="Dim non-highlighted parts when inspecting a part">🔍 Isolate</button>
+                </div>
+
+                <!-- Live Wire Signal Bus Ticker -->
+                <div class="signal-ticker" id="signalTicker" aria-live="polite">
+                  <span class="signal-dot" id="signalDot"></span>
+                  <span id="signalText">Wire Bus Idle · Start belt to watch live signals</span>
                 </div>
 
                 <!-- Picture-in-Picture LeafSort Vision Overhead Camera Feed -->
@@ -328,9 +339,12 @@
 
                 <!-- Interactive 3D Hint / Hover Tooltip -->
                 <div class="viewport-hint" id="viewportHint">
-                  Drag to orbit · Scroll to zoom · Click any 3D box slot to place, swap, or empty
+                  Drag to orbit · Click any 3D hardware part for price &amp; buy link · Click boxes to swap
                 </div>
               </div>
+
+              <!-- Selected 3D Part Inspector Card (appears when clicking a part in 3D or in the list below) -->
+              <div class="part-inspector-card hidden" id="partInspectorCard" aria-live="polite"></div>
 
               <!-- Live Telemetry Metrics Strip -->
               <div class="metrics-strip" id="metricsStrip">
@@ -350,6 +364,21 @@
                   <span class="metric-lbl">Sorted / Reject / Spill</span>
                   <span class="metric-val" id="statCounts">0 / 0 / 0</span>
                 </div>
+              </div>
+
+              <!-- INTERACTIVE 3D HARDWARE BOM EXPLORER (Click to Highlight / Unhighlight & Inspect) -->
+              <div class="parts-explorer-card" id="partsExplorerCard">
+                <div class="deck-header">
+                  <div>
+                    <h2>3D Hardware Parts Explorer (12 Parts to Buy)</h2>
+                    <span class="muted">Click any part below (or directly in 3D) to highlight/unhighlight &amp; view price, function &amp; buy link</span>
+                  </div>
+                  <div class="explorer-actions">
+                    <button type="button" class="mini-inline-btn" id="btnHighlightAll">Highlight All</button>
+                    <button type="button" class="mini-inline-btn" id="btnClearHighlights">Unhighlight All</button>
+                  </div>
+                </div>
+                <div class="parts-chip-grid" id="partsExplorerGrid"></div>
               </div>
 
               <!-- MANUAL OPERATOR CONTROL DECK -->
@@ -472,14 +501,24 @@
                   <span class="code-status-pill ok" id="codeStatusPill">✓ Active</span>
                 </div>
 
+                <!-- Controller Architecture Switcher (Continuous Flow vs Synchronized Stop & Snap) -->
+                <div class="controller-mode-bar" role="group" aria-label="Controller synchronization mode">
+                  <button type="button" class="ctrl-mode-btn active" data-code-preset="recommended">
+                    <strong>⚡ Continuous Flow</strong>
+                    <small>High-speed on-the-fly capture</small>
+                  </button>
+                  <button type="button" class="ctrl-mode-btn" data-code-preset="stop_snap">
+                    <strong>📸 Stop &amp; Snap (Synchronized)</strong>
+                    <small>Halts belt for 0% blur · BeltClock-synced gates</small>
+                  </button>
+                </div>
+
                 <!-- Quick Code Experiment Presets -->
                 <div class="code-presets-row" aria-label="Code experiments">
-                  <span class="preset-label">Try Bug / Tuning:</span>
-                  <button type="button" class="code-preset-chip active" data-code-preset="recommended">✓ Recommended</button>
+                  <span class="preset-label">Test Failure Modes:</span>
                   <button type="button" class="code-preset-chip" data-code-preset="clumped">⚠️ Bad Singulation</button>
-                  <button type="button" class="code-preset-chip" data-code-preset="late_gate">⏱️ Late Gate (+420ms)</button>
+                  <button type="button" class="code-preset-chip" data-code-preset="late_gate">⏱️ Late Gate (+440ms)</button>
                   <button type="button" class="code-preset-chip" data-code-preset="fast_blur">💨 Belt Too Fast</button>
-                  <button type="button" class="code-preset-chip" data-code-preset="stop_snap">📸 Stop &amp; Snap</button>
                   <button type="button" class="code-preset-chip" data-code-preset="swapped">🔀 Swapped Chutes</button>
                 </div>
 
@@ -507,6 +546,11 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- SUB-VIEW 1B: 5 SORTING SETUPS (BASELINE + 4 ALTERNATIVE ARCHITECTURES) -->
+        <div class="sim-subpanel hidden" id="subpanel-alternatives" role="tabpanel" aria-labelledby="subtab-alternatives">
+          <div id="alternativesMount"></div>
         </div>
 
         <!-- SUB-VIEW 2: HOW LEAF-SORTER-WEB CONNECTS + RASPBERRY PI SETUP GUIDE -->

@@ -5,121 +5,181 @@
 
 export const HARDWARE_BOM = [
   {
+    id: 'pi5',
+    shortName: 'Raspberry Pi 5 + Cooler',
     category: 'Brain & Vision',
     model: 'Raspberry Pi 5 (4GB or 8GB) + Official 27W USB-C PSU + Active Cooler',
     qty: '1 kit',
     role: 'Runs Chromium (leaf-sorter-web) + pi_sorter_server.py WebSocket/GPIO daemon locally with zero lag.',
+    pins: 'CAM/DISP 0 (CSI), GPIO 2/3 (I2C), GPIO 17 (IR), GPIO 18/13/23/24/25/5/6 (Motors), 27W USB-C',
     estCost: '~€95',
+    wireColor: '#22c55e',
+    cameraFocus: { pos: [-1.8, 3.8, -5.6], target: [-2.4, 1.65, -2.55] },
     amazonUrl: 'https://www.amazon.com/s?k=Raspberry+Pi+5+8GB+Starter+Kit+27W+PSU+Active+Cooler',
     vendorLabel: 'RaspberryPi.com',
     vendorUrl: 'https://www.raspberrypi.com/products/raspberry-pi-5/'
   },
   {
+    id: 'camera',
+    shortName: 'Pi Camera Module 3',
     category: 'Brain & Vision',
     model: 'Raspberry Pi Camera Module 3 (12MP Sony IMX708 Autofocus)',
     qty: '1',
     role: 'Overhead top-down inspection camera inside the LED hood. Sharp color fidelity for Virginie/Burley leaf grading.',
+    pins: '15-pin MIPI CSI-2 connector -> 22-to-15p FPC ribbon -> Pi 5 CAM/DISP 0',
     estCost: '~€28',
+    wireColor: '#f59e0b',
+    cameraFocus: { pos: [-1.4, 4.9, 3.2], target: [-2.8, 3.4, 0.0] },
     amazonUrl: 'https://www.amazon.com/s?k=Raspberry+Pi+Camera+Module+3+IMX708',
     vendorLabel: 'RaspberryPi.com',
     vendorUrl: 'https://www.raspberrypi.com/products/camera-module-3/'
   },
   {
+    id: 'csi_cable',
+    shortName: 'Pi 5 CSI Ribbon Cable',
     category: 'Brain & Vision',
     model: 'Official Raspberry Pi 5 CSI Camera Cable (22-pin to 15-pin FPC, 300mm or 500mm)',
     qty: '1',
     role: 'REQUIRED for Pi 5: Pi 5 uses a narrower 22-pin CSI port than Camera Module 3’s 15-pin connector.',
+    pins: 'Camera 15-pin CSI <-> Pi 5 22-pin CAM/DISP 0 (high-speed MIPI image bus)',
     estCost: '~€5',
+    wireColor: '#fbbf24',
+    cameraFocus: { pos: [-4.6, 4.6, -4.1], target: [-2.65, 2.7, -1.4] },
     amazonUrl: 'https://www.amazon.com/s?k=Raspberry+Pi+5+Camera+Cable+22+pin+to+15+pin+300mm',
     vendorLabel: 'Pi 5 CSI Docs',
     vendorUrl: 'https://www.raspberrypi.com/documentation/accessories/camera.html'
   },
   {
+    id: 'pca9685',
+    shortName: 'PCA9685 Servo Driver',
     category: 'Sorting Actuators',
     model: 'Adafruit PCA9685 16-Channel 12-bit PWM Servo Driver (I2C, 0x40)',
     qty: '1',
     role: 'Hardware-timed jitter-free PWM over I2C (GPIO 2/3) to control all 3 diverter servos cleanly.',
+    pins: 'VCC=3.3V, SDA=GPIO2, SCL=GPIO3, V+=5V 6A Ext PSU, Ch0/1/2 -> Servos 1/2/3',
     estCost: '~€15',
+    wireColor: '#38bdf8',
+    cameraFocus: { pos: [-0.4, 3.6, -5.2], target: [-1.18, 1.62, -2.63] },
     amazonUrl: 'https://www.amazon.com/s?k=PCA9685+16+Channel+12-bit+PWM+Servo+Driver+I2C',
     vendorLabel: 'Adafruit #815',
     vendorUrl: 'https://www.adafruit.com/product/815'
   },
   {
+    id: 'servos',
+    shortName: '3× MG996R Servo Gates',
     category: 'Sorting Actuators',
     model: 'MG996R Metal-Gear High-Torque Servo (180°, 10–13 kg·cm) + 25T Aluminum Horns',
     qty: '3 (pack of 4)',
     role: 'Swings the 3 angled acrylic/aluminum diverter sweeper paddles across the conveyor for Lot 1, Lot 2 & Lot 3.',
+    pins: 'PCA9685 Ch0 (Lot 1 @ 32 cm), Ch1 (Lot 2 @ 58 cm), Ch2 (Lot 3 @ 84 cm) · 50Hz PWM',
     estCost: '~€22',
+    wireColor: '#10b981',
+    cameraFocus: { pos: [3.2, 5.4, 5.8], target: [3.0, 1.8, -0.4] },
     amazonUrl: 'https://www.amazon.com/s?k=MG996R+Metal+Gear+Digital+Servo+180+Degree+4+Pack',
     vendorLabel: 'Servo Spec',
     vendorUrl: 'https://www.amazon.com/s?k=25T+Aluminum+Servo+Horn+Arm+MG996R'
   },
   {
+    id: 'tb6612',
+    shortName: 'TB6612FNG Motor Driver',
     category: 'Conveyor & Singulator',
     model: 'Pololu / SparkFun TB6612FNG Dual DC Motor Driver (3.3V Logic, MOSFET)',
     qty: '1',
     role: 'Drives 2 DC motors via 3.3V Pi GPIO PWM: Channel A = Main Belt, Channel B = Slow Singulator Feeder (cooler than L298N).',
+    pins: 'PWMA=GPIO18, AIN1/2=GPIO23/24, PWMB=GPIO13, BIN1/2=GPIO5/6, STBY=GPIO25, VM=12V',
     estCost: '~€9',
+    wireColor: '#f87171',
+    cameraFocus: { pos: [0.8, 3.6, -5.2], target: [-0.18, 1.62, -2.63] },
     amazonUrl: 'https://www.amazon.com/s?k=TB6612FNG+Dual+Motor+Driver+Module+3.3V',
     vendorLabel: 'Pololu #713',
     vendorUrl: 'https://www.pololu.com/product/713'
   },
   {
+    id: 'motors',
+    shortName: '2× 12V DC Gear Motors',
     category: 'Conveyor & Singulator',
     model: 'JGY-370 / JGA25-370 12V DC Metal Gear Motors (1× 60 RPM Main + 1× 25 RPM Feeder)',
     qty: '2',
     role: 'High-torque low-RPM motors: 2.2× speed ratio between Slow Feeder and Fast Main Belt pulls leaves apart 1-by-1.',
+    pins: 'Main Motor -> TB6612 AO1/AO2 (12V PWM) · Feeder Motor -> TB6612 BO1/BO2 (12V PWM)',
     estCost: '~€24',
+    wireColor: '#2dd4bf',
+    cameraFocus: { pos: [4.5, 4.6, -6.4], target: [1.5, 1.7, -1.6] },
     amazonUrl: 'https://www.amazon.com/s?k=JGA25-370+12V+DC+Gear+Motor+High+Torque',
     vendorLabel: 'Vib Motor (Opt.)',
     vendorUrl: 'https://www.amazon.com/s?k=12V+DC+Mini+Vibration+Motor+Eccentric+Feeder'
   },
   {
+    id: 'conveyor',
+    shortName: '12V PVC Conveyor + Flap',
     category: 'Conveyor & Singulator',
     model: 'DIY 12V Desktop Matte-Black PVC Conveyor Kit (or 2020 Aluminum Frame + 3mm Silicone Flap)',
     qty: '1',
     role: 'Matte-black PVC belt maximizes contrast behind golden/brown tobacco leaves; 3mm silicone flap holds stacked leaves back.',
+    pins: 'Mechanical chassis: 122 cm Main Belt + 20 cm Slow Cleated Feeder + 3mm Silicone Retard Flap',
     estCost: '~€55',
+    wireColor: '#94a3b8',
+    cameraFocus: { pos: [0.5, 9.6, 14.5], target: [0.4, 1.4, 0.2] },
     amazonUrl: 'https://www.amazon.com/s?k=DIY+Mini+Conveyor+Belt+12V+PVC+Speed+Adjustable',
     vendorLabel: 'Silicone Flap',
     vendorUrl: 'https://www.amazon.com/s?k=3mm+Silicone+Rubber+Sheet+Strip+Food+Grade'
   },
   {
+    id: 'ir_sensor',
+    shortName: '5mm IR Break-Beam Sensor',
     category: 'Sensor & Lighting',
     model: 'Adafruit 5mm IR Break-Beam Sensor (Product #2168) or DFRobot SEN0503',
     qty: '1 pair',
     role: 'Placed 5 cm before camera lens on GPIO 17. Detects leaf leading edge in <2 ms to trigger exact centered capture.',
+    pins: 'Emitter: 5V + GND · Receiver: 5V + GND + Signal (White/Yellow) -> Pi GPIO 17 (pull-up)',
     estCost: '~€7',
+    wireColor: '#c084fc',
+    cameraFocus: { pos: [-4.6, 3.8, 3.6], target: [-3.3, 1.8, 0.0] },
     amazonUrl: 'https://www.amazon.com/s?k=5mm+IR+Break+Beam+Sensor+Arduino+Raspberry+Pi',
     vendorLabel: 'Adafruit #2168',
     vendorUrl: 'https://www.adafruit.com/product/2168'
   },
   {
+    id: 'led_hood',
+    shortName: '5500K COB LED Hood',
     category: 'Sensor & Lighting',
     model: '12V High-CRI 95+ 5500K Daylight COB LED Strip (1m cut inside hood)',
     qty: '1 roll',
     role: 'Eliminates shadows & room color shifts inside the inspection hood so Virginie/Burley color grading stays consistent.',
+    pins: '12V+ & GND directly from 12V 5A PSU (always-on uniform daylight illumination)',
     estCost: '~€14',
+    wireColor: '#fef08a',
+    cameraFocus: { pos: [-1.1, 4.7, 4.6], target: [-2.8, 2.5, 0.0] },
     amazonUrl: 'https://www.amazon.com/s?k=12V+COB+LED+Strip+CRI+95+5500K+Daylight',
     vendorLabel: 'Diffuser Hood',
     vendorUrl: 'https://www.amazon.com/s?k=Black+Acrylic+Sheet+3mm+Enclosure+DIY'
   },
   {
+    id: 'psu_5v',
+    shortName: '5V 6A Servo PSU + Cap',
     category: 'Power & Wiring',
     model: '5V 6A DC Switching PSU (Dedicated Servo V+ Rail) + 1000µF 10V Capacitor',
     qty: '1',
     role: 'Powers the 3 MG996R servos via PCA9685 V+ terminal. NEVER power servos from Raspberry Pi 5V pins!',
+    pins: '+5V -> PCA9685 V+ terminal (with 1000µF buffer cap) · GND -> WAGO Common Star GND',
     estCost: '~€16',
+    wireColor: '#ef4444',
+    cameraFocus: { pos: [-4.4, 3.6, -5.6], target: [-4.2, 1.5, -2.55] },
     amazonUrl: 'https://www.amazon.com/s?k=5V+6A+Power+Supply+Adapter+DC+Barrel+Terminal',
     vendorLabel: 'Capacitors',
     vendorUrl: 'https://www.amazon.com/s?k=1000uF+10V+Electrolytic+Capacitor+Assortment'
   },
   {
+    id: 'psu_12v',
+    shortName: '12V 5A PSU + WAGO Bus',
     category: 'Power & Wiring',
     model: '12V 5A (60W) DC Power Supply + Dupont Jumpers + WAGO 221 Lever Connectors',
     qty: '1 set',
     role: 'Powers TB6612FNG VM (conveyor & feeder motors) and 12V LED hood strip. Share Common GND with Pi & 5V rail!',
+    pins: '+12V -> TB6612FNG VM + LED Hood · GND -> WAGO 221 Star Ground linking Pi + 5V + 12V',
     estCost: '~€20',
+    wireColor: '#f97316',
+    cameraFocus: { pos: [2.4, 3.6, -5.6], target: [1.4, 1.5, -2.55] },
     amazonUrl: 'https://www.amazon.com/s?k=12V+5A+60W+Power+Supply+5.5x2.1mm+Female+Adapter',
     vendorLabel: 'WAGO + Wires',
     vendorUrl: 'https://www.amazon.com/s?k=WAGO+221+Lever+Nuts+Dupont+Jumper+Wire+Kit'
@@ -557,11 +617,43 @@ PIN_MOTOR_STBY = 25     # Pin 22 — TB6612FNG STBY (HIGH = motors enabled)
 MAX_BELT_CM_S = 60.0    # Measured belt speed at 100% PWM duty cycle
 
 
+class BeltClock:
+    """Tracks cumulative running belt seconds so Stop & Snap pauses never desync gates."""
+
+    def __init__(self):
+        self._accumulated_s = 0.0
+        self._running_since = None
+
+    def set_moving(self, moving: bool):
+        now = time.monotonic()
+        if moving and self._running_since is None:
+            self._running_since = now
+        elif not moving and self._running_since is not None:
+            self._accumulated_s += now - self._running_since
+            self._running_since = None
+
+    def now(self) -> float:
+        if self._running_since is None:
+            return self._accumulated_s
+        return self._accumulated_s + (time.monotonic() - self._running_since)
+
+    async def sleep_belt(self, duration_s: float):
+        if duration_s <= 0:
+            return
+        target = self.now() + duration_s
+        while self.now() < target:
+            remaining = target - self.now()
+            await asyncio.sleep(min(0.01, max(0.004, remaining)))
+
+
 class SorterHardware:
     def __init__(self, loop: asyncio.AbstractEventLoop):
         self.loop = loop
         self.clients = set()
         self.belt_running = False
+        self.belt_paused_for_snap = False
+        self.belt_clock = BeltClock()
+        self._snap_lock = asyncio.Lock()
         self.mode = "sorting"  # "learning" or "sorting"
 
         if HARDWARE_AVAILABLE:
@@ -586,29 +678,46 @@ class SorterHardware:
             self.kit = None
             log.warning("Running in DRY-RUN mode (gpiozero/servokit not installed on this host)")
 
-    def set_belt_running(self, running: bool):
-        self.belt_running = running
-        main_duty = min(1.0, max(0.0, BELT_SPEED_CM_S / MAX_BELT_CM_S)) if running else 0.0
-        feed_duty = min(1.0, main_duty * FEED_SPEED_RATIO) if running else 0.0
+    def _apply_motor_outputs(self):
+        moving = self.belt_running and not self.belt_paused_for_snap
+        self.belt_clock.set_moving(moving)
+        main_duty = min(1.0, max(0.0, BELT_SPEED_CM_S / MAX_BELT_CM_S)) if moving else 0.0
+        feed_duty = min(1.0, main_duty * FEED_SPEED_RATIO) if moving else 0.0
         if HARDWARE_AVAILABLE:
             self.main_pwm.value = main_duty
             self.feed_pwm.value = feed_duty
-        log.info("Belt %s (main=%.0f%%, singulator=%.0f%%)", "ON" if running else "STOPPED", main_duty * 100, feed_duty * 100)
+        log.info(
+            "Motors %s (main=%.0f%%, singulator=%.0f%%, belt_clk=%.2fs)",
+            "MOVING" if moving else ("SNAP-HOLD" if self.belt_paused_for_snap else "STOPPED"),
+            main_duty * 100,
+            feed_duty * 100,
+            self.belt_clock.now(),
+        )
+
+    def set_belt_running(self, running: bool):
+        self.belt_running = running
+        if not running:
+            self.belt_paused_for_snap = False
+        self._apply_motor_outputs()
 
     def _on_ir_beam_broken(self):
         """Called by gpiozero interrupt thread when a leaf breaks the IR beam."""
-        log.info("[IR] Leaf leading edge detected -> waiting %dms for lens center", CAPTURE_DELAY_MS)
+        log.info("[IR] Leaf leading edge detected -> waiting %dms belt-time for lens center", CAPTURE_DELAY_MS)
         asyncio.run_coroutine_threadsafe(self._notify_capture_ready(), self.loop)
 
     async def _notify_capture_ready(self):
-        await asyncio.sleep(CAPTURE_DELAY_MS / 1000.0)
+        await self.belt_clock.sleep_belt(CAPTURE_DELAY_MS / 1000.0)
         if MODE_PAUSE_ON_CAPTURE and self.belt_running:
-            self.set_belt_running(False)
-            await self.broadcast({"event": "ir_trigger", "paused": True, "ts": int(time.time() * 1000)})
-            await asyncio.sleep(0.26)
-            self.set_belt_running(True)
+            async with self._snap_lock:
+                self.belt_paused_for_snap = True
+                self._apply_motor_outputs()
+                await asyncio.sleep(STOP_SETTLE_MS / 1000.0)
+                await self.broadcast({"event": "ir_trigger", "paused": True, "belt_clock": round(self.belt_clock.now(), 4), "ts": int(time.time() * 1000)})
+                await asyncio.sleep(SNAP_HOLD_MS / 1000.0)
+                self.belt_paused_for_snap = False
+                self._apply_motor_outputs()
         else:
-            await self.broadcast({"event": "ir_trigger", "paused": False, "ts": int(time.time() * 1000)})
+            await self.broadcast({"event": "ir_trigger", "paused": False, "belt_clock": round(self.belt_clock.now(), 4), "ts": int(time.time() * 1000)})
 
     async def broadcast(self, payload: dict):
         if not self.clients:
@@ -634,12 +743,19 @@ class SorterHardware:
             lead_s = 0.14  # Start swinging servo slightly ahead of leaf arrival
             delay_s = max(0.0, travel_s - lead_s + (GATE_TIMING_OFFSET_MS / 1000.0))
 
-        log.info("[PCA9685] Scheduled Ch%d (%s) in %.0fms, hold %dms @ %d°", ch, lot_key, delay_s * 1000, GATE_HOLD_MS, GATE_OPEN_ANGLE)
-        await asyncio.sleep(delay_s)
+        sync_belt = bool(globals().get("SYNC_GATES_TO_BELT_CLOCK", True))
+        log.info("[PCA9685] Scheduled Ch%d (%s) in %.0fms (%s), hold %dms @ %d°", ch, lot_key, delay_s * 1000, "BeltClock-SYNC" if sync_belt else "wall-clock", GATE_HOLD_MS, GATE_OPEN_ANGLE)
+        if sync_belt and not manual_test:
+            await self.belt_clock.sleep_belt(delay_s)
+        else:
+            await asyncio.sleep(delay_s)
 
         if HARDWARE_AVAILABLE:
             self.kit.servo[ch].angle = GATE_OPEN_ANGLE
-        await asyncio.sleep(GATE_HOLD_MS / 1000.0)
+        if sync_belt and not manual_test:
+            await self.belt_clock.sleep_belt(GATE_HOLD_MS / 1000.0)
+        else:
+            await asyncio.sleep(GATE_HOLD_MS / 1000.0)
         if HARDWARE_AVAILABLE:
             self.kit.servo[ch].angle = GATE_REST_ANGLE
 
@@ -717,3 +833,385 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 `;
+
+
+/* ============================================================================
+   5 SORTING SETUPS COMPARISON (BASELINE + 4 ALTERNATIVE ARCHITECTURES)
+   ============================================================================ */
+
+export const ALTERNATIVE_SETUPS = [
+  {
+    id: 'baseline_conveyor',
+    badge: 'Current 3D Sim · Balanced',
+    tagColor: '#38bdf8',
+    name: 'Setup 1 · Pi 5 + 3-Servo Belt Conveyor & Singulator',
+    tagline: 'Balanced desktop-to-barn prototype using off-the-shelf hobby & maker electronics.',
+    estCost: '€260 – €335',
+    partCount: '12 parts',
+    throughput: '40 – 65 leaves/min',
+    fragility: 'Good (soft silicone paddle bumper)',
+    scalability: 'Medium (good for 1–2 operators, up to 35 cm leaves)',
+    bestFor: 'First working prototype & proving your AI model on real cured leaves.',
+    pros: [
+      'Uses cheap, widely available parts (MG996R servos, PCA9685, TB6612FNG).',
+      'Supports both Continuous Flow and Synchronized Stop & Snap modes.',
+      'Full interactive 3D twin & live Python code already built in Tab 1.'
+    ],
+    cons: [
+      'Servo paddle arms can catch or tear very dry, brittle 55 cm tobacco leaves.',
+      'Narrow desktop PVC belts need to be widened for full-size Virginie/Burley leaves.'
+    ],
+    scalingNotes: 'Upgrade to a 45 cm wide matte-black belt + 24V NEMA-17 stepper drive when moving from tabletop testing to full-size cured leaves.',
+    svg: `
+      <svg viewBox="0 0 460 170" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Baseline 3-servo conveyor diagram">
+        <rect width="460" height="170" rx="10" fill="#090d14"/>
+        <rect x="20" y="54" width="66" height="44" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="53" y="80" text-anchor="middle" fill="#bae6fd" font-size="10" font-weight="700" font-family="sans-serif">Hopper</text>
+        <rect x="92" y="72" width="320" height="24" rx="10" fill="#161b22" stroke="#94a3b8" stroke-width="1.5"/>
+        <rect x="135" y="26" width="66" height="40" rx="6" fill="#172554" stroke="#10b981" stroke-width="1.5"/>
+        <text x="168" y="45" text-anchor="middle" fill="#6ee7b7" font-size="9.5" font-weight="700" font-family="sans-serif">Pi Cam V3</text>
+        <text x="168" y="58" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-family="monospace">5500K LED</text>
+        <line x1="126" y1="68" x2="126" y2="100" stroke="#c084fc" stroke-width="2" stroke-dasharray="3 2"/>
+        <line x1="230" y1="74" x2="255" y2="106" stroke="#10b981" stroke-width="4" stroke-linecap="round"/>
+        <line x1="295" y1="74" x2="320" y2="106" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"/>
+        <line x1="360" y1="74" x2="385" y2="106" stroke="#ef4444" stroke-width="4" stroke-linecap="round"/>
+        <rect x="225" y="118" width="54" height="32" rx="6" fill="#0d261f" stroke="#10b981"/>
+        <text x="252" y="138" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="700">LOT 1</text>
+        <rect x="290" y="118" width="54" height="32" rx="6" fill="#291d0a" stroke="#f59e0b"/>
+        <text x="317" y="138" text-anchor="middle" fill="#fcd34d" font-size="10" font-weight="700">LOT 2</text>
+        <rect x="355" y="118" width="54" height="32" rx="6" fill="#2c1014" stroke="#ef4444"/>
+        <text x="382" y="138" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">LOT 3</text>
+        <text x="230" y="162" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="monospace">Slow Feeder → IR → Camera → 3× MG996R Paddles</text>
+      </svg>
+    `,
+    parts: [
+      { name: 'Raspberry Pi 5 + Camera V3 + CSI Cable', cost: '~€128', url: 'https://www.amazon.com/s?k=Raspberry+Pi+5+Camera+Module+3' },
+      { name: 'PCA9685 + 3× MG996R Servos', cost: '~€37', url: 'https://www.amazon.com/s?k=PCA9685+MG996R+Servo' },
+      { name: 'TB6612FNG + 2× 12V JGA25-370 Gear Motors + PVC Belt', cost: '~€88', url: 'https://www.amazon.com/s?k=DIY+Mini+Conveyor+Belt+12V+PVC' },
+      { name: 'IR Break-Beam + 5500K LED Strip + 5V/12V PSUs', cost: '~€57', url: 'https://www.amazon.com/s?k=5mm+IR+Break+Beam+Sensor+12V+COB+LED' }
+    ]
+  },
+  {
+    id: 'gravity_chute',
+    badge: 'Alternative 1 · Fewest Parts & Lowest Cost',
+    tagColor: '#10b981',
+    name: 'Setup 2 · Gravity Slide Chute + 2 Servo Trapdoors',
+    tagline: 'Zero conveyor belt, zero DC motors, zero motor driver — gravity slides each leaf past the camera and through 2 hinged floor trapdoors.',
+    estCost: '€165 – €210',
+    partCount: '7 parts (42% fewer!)',
+    throughput: '20 – 35 leaves/min',
+    fragility: 'Very Good (smooth slick polycarbonate chute)',
+    scalability: 'Low-Medium (easy to widen chute, but hand-fed 1 leaf at a time)',
+    bestFor: 'Fastest weekend build with minimum wiring, zero belt tracking headaches, and lowest cost.',
+    pros: [
+      'Eliminates conveyor belt, 2× DC gearmotors, TB6612FNG driver, and 12V motor PSU!',
+      'Only 2 servos needed for 3 Lots (Trap 1 opens → Lot 1; Trap 2 opens → Lot 2; both closed → drops off end to Lot 3).',
+      'Trivial to build wider (50 cm acrylic sheet) for huge tobacco leaves with just wood or 2020 framing.'
+    ],
+    cons: [
+      'Requires hand-feeding (or a simple drop slot) one leaf at a time.',
+      'Slide speed varies slightly with leaf dryness/friction — requires an optional lower IR beam before Trap 1 for rock-solid timing.'
+    ],
+    scalingNotes: 'To improve accuracy on varied leaf weights, add a second €7 IR break-beam right above Trapdoor 1 so the Pi knows the exact slide speed of each individual leaf!',
+    svg: `
+      <svg viewBox="0 0 460 170" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Gravity chute 2-trapdoor diagram">
+        <rect width="460" height="170" rx="10" fill="#090d14"/>
+        <text x="48" y="28" text-anchor="middle" fill="#cbd5e1" font-size="9.5" font-weight="700">Hand Feed</text>
+        <path d="M 35 38 L 415 112" stroke="#94a3b8" stroke-width="5" stroke-linecap="round"/>
+        <rect x="98" y="14" width="68" height="32" rx="6" fill="#172554" stroke="#10b981" stroke-width="1.5"/>
+        <text x="132" y="34" text-anchor="middle" fill="#6ee7b7" font-size="9.5" font-weight="700">Pi Cam V3</text>
+        <line x1="90" y1="40" x2="90" y2="62" stroke="#c084fc" stroke-width="2" stroke-dasharray="3 2"/>
+        <!-- Trapdoor 1 -->
+        <line x1="190" y1="68" x2="220" y2="104" stroke="#10b981" stroke-width="4" stroke-linecap="round"/>
+        <text x="200" y="60" fill="#6ee7b7" font-size="8.5" font-family="monospace">Trap 1</text>
+        <!-- Trapdoor 2 -->
+        <line x1="295" y1="88" x2="325" y2="124" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"/>
+        <text x="304" y="80" fill="#fcd34d" font-size="8.5" font-family="monospace">Trap 2</text>
+        <!-- 3 Bins -->
+        <rect x="180" y="122" width="62" height="30" rx="6" fill="#0d261f" stroke="#10b981"/>
+        <text x="211" y="141" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="700">LOT 1</text>
+        <rect x="282" y="122" width="62" height="30" rx="6" fill="#291d0a" stroke="#f59e0b"/>
+        <text x="313" y="141" text-anchor="middle" fill="#fcd34d" font-size="10" font-weight="700">LOT 2</text>
+        <rect x="382" y="122" width="62" height="30" rx="6" fill="#2c1014" stroke="#ef4444"/>
+        <text x="413" y="141" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">LOT 3</text>
+        <text x="230" y="164" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="monospace">30° Smooth Polycarbonate Slide · ZERO Motors · Only 2 Servos</text>
+      </svg>
+    `,
+    parts: [
+      { name: 'Raspberry Pi 5 (4GB) + Pi Camera Module 3 + CSI Cable', cost: '~€115', url: 'https://www.amazon.com/s?k=Raspberry+Pi+5+4GB+Camera+Module+3' },
+      { name: 'Clear Smooth Polycarbonate / Acrylic Sheet (120×50 cm, 4mm)', cost: '~€28', url: 'https://www.amazon.com/s?k=Polycarbonate+Sheet+4mm+Clear+Panel' },
+      { name: '2× MG996R Servos + 5V 4A PSU (Direct Pi Hardware PWM — no PCA9685 needed!)', cost: '~€24', url: 'https://www.amazon.com/s?k=MG996R+Servo+2+Pack+5V+4A+Power+Supply' },
+      { name: '5mm IR Break-Beam Sensor + 5V USB COB Daylight LED Bar', cost: '~€16', url: 'https://www.amazon.com/s?k=5mm+IR+Break+Beam+Sensor+5V+COB+LED+5500K' }
+    ]
+  },
+  {
+    id: 'pneumatic_airjet',
+    badge: 'Alternative 2 · High Speed & Non-Contact',
+    tagColor: '#f59e0b',
+    name: 'Setup 3 · Pneumatic Air-Jet Sorter (Farm Compressor Powered)',
+    tagline: 'Replaces mechanical servo paddles with 3× fast-acting 24V solenoid air valves & flat air-knife nozzles that blow leaves gently into side bins.',
+    estCost: '€580 – €760',
+    partCount: '11 parts',
+    throughput: '120 – 200 leaves/min',
+    fragility: 'Excellent (100% non-contact puff — never snags or tears dry leaves)',
+    scalability: 'High (handles full-size 60 cm Virginie/Burley leaves at barn speed)',
+    bestFor: 'Real farm harvest volumes where you already have a workshop air compressor.',
+    pros: [
+      'Zero mechanical arms touching brittle cured tobacco leaves — eliminates tearing & jams.',
+      'Solenoid response time is ~15 ms (10× faster than an MG996R servo!), enabling 3× faster belt speed.',
+      'Scales effortlessly to wider 60 cm belts just by adding a second parallel nozzle per lot.'
+    ],
+    cons: [
+      'Requires a standard farm air compressor (regulated down to 2.5–4 bar with a water/oil trap filter).',
+      'Audible air-puff noise during sorting; needs 24V PSU + MOSFET driver board.'
+    ],
+    scalingNotes: 'Use a pressure regulator (2–3 bar) + flat fan nozzles (not pinpoint jets!) so the air lifts the whole leaf evenly into a mesh-backed deceleration bin.',
+    svg: `
+      <svg viewBox="0 0 460 170" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Pneumatic air-jet sorter diagram">
+        <rect width="460" height="170" rx="10" fill="#090d14"/>
+        <rect x="20" y="72" width="415" height="26" rx="10" fill="#161b22" stroke="#94a3b8" stroke-width="1.5"/>
+        <rect x="52" y="24" width="70" height="40" rx="6" fill="#172554" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="87" y="43" text-anchor="middle" fill="#bae6fd" font-size="9.5" font-weight="700">Global Cam</text>
+        <text x="87" y="56" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-family="monospace">LED Tunnel</text>
+        <!-- Air Manifold Bar -->
+        <rect x="175" y="16" width="215" height="16" rx="4" fill="#334155" stroke="#f59e0b" stroke-width="1.5"/>
+        <text x="282" y="28" text-anchor="middle" fill="#fde68a" font-size="8.5" font-weight="700" font-family="monospace">3-BAR AIR MANIFOLD + 24V SOLENOIDS</text>
+        <!-- Air Jets -->
+        <path d="M 210 32 L 210 68 M 202 58 L 210 70 L 218 58" stroke="#10b981" stroke-width="2.2" fill="none"/>
+        <path d="M 282 32 L 282 68 M 274 58 L 282 70 L 290 58" stroke="#f59e0b" stroke-width="2.2" fill="none"/>
+        <path d="M 354 32 L 354 68 M 346 58 L 354 70 L 362 58" stroke="#ef4444" stroke-width="2.2" fill="none"/>
+        <!-- Bins -->
+        <rect x="180" y="114" width="60" height="32" rx="6" fill="#0d261f" stroke="#10b981"/>
+        <text x="210" y="134" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="700">LOT 1</text>
+        <rect x="252" y="114" width="60" height="32" rx="6" fill="#291d0a" stroke="#f59e0b"/>
+        <text x="282" y="134" text-anchor="middle" fill="#fcd34d" font-size="10" font-weight="700">LOT 2</text>
+        <rect x="324" y="114" width="60" height="32" rx="6" fill="#2c1014" stroke="#ef4444"/>
+        <text x="354" y="134" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">LOT 3</text>
+        <text x="230" y="162" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="monospace">Non-Contact Flat Air-Knife Nozzles · 15ms Response · 60cm Wide Belt</text>
+      </svg>
+    `,
+    parts: [
+      { name: 'Raspberry Pi 5 + Global Shutter Camera (or Pi Cam V3) + LED Hood', cost: '~€160', url: 'https://www.amazon.com/s?k=Raspberry+Pi+Global+Shutter+Camera' },
+      { name: '3× 24V Fast-Acting Pneumatic Solenoid Valves (1/4" NPT) + Manifold', cost: '~€75', url: 'https://www.amazon.com/s?k=24V+Pneumatic+Solenoid+Valve+1%2F4+Manifold+3+Station' },
+      { name: '3× Flat Fan Air Blow-Off Nozzles + Pressure Regulator & Filter', cost: '~€55', url: 'https://www.amazon.com/s?k=Flat+Fan+Air+Jet+Blow+Off+Nozzle+1%2F4+NPT' },
+      { name: '4-Channel Opto-Isolated MOSFET Driver Board + 24V 5A PSU', cost: '~€38', url: 'https://www.amazon.com/s?k=4+Channel+MOSFET+Trigger+Switch+Driver+Module+24V' },
+      { name: 'Wide 50–60 cm Matte-Black Industrial PVC Conveyor Frame + 24V Motor', cost: '~€290', url: 'https://www.amazon.com/s?k=Small+PVC+Conveyor+Belt+Machine+Stainless+Steel' }
+    ]
+  },
+  {
+    id: 'vacuum_gantry',
+    badge: 'Alternative 3 · Zero-Damage Flat Table',
+    tagColor: '#c084fc',
+    name: 'Setup 4 · Overhead Vacuum Pick-and-Place Inspection Table',
+    tagline: 'Leaves lie completely flat on a backlit table; one static Stop-&-Snap photo grades multiple leaves at once, and a soft silicone vacuum cup lifts each into its crate.',
+    estCost: '€410 – €520',
+    partCount: '10 parts',
+    throughput: '15 – 25 leaves/min',
+    fragility: 'Best Possible (zero sliding friction — ideal for ultra-delicate Grade 1 leaves)',
+    scalability: 'Medium (easy to enlarge table bed to 1.2m × 0.8m using 2040 extrusion rails)',
+    bestFor: 'Ultra-fragile leaves, large irregular leaves, or when you want to spread 6–8 leaves flat at once without a singulator.',
+    pros: [
+      'No singulator needed! Operator lays a handful of leaves flat on the table — AI detects every leaf bounding box in one static zero-blur photo.',
+      'Backlit matte table reveals holes, tears, and mold spots instantly by silhouette contrast.',
+      'Soft silicone bellows suction cup lifts dry leaves gently without bending stems or tearing edges.'
+    ],
+    cons: [
+      'Slower leaves/min than a continuous belt conveyor.',
+      'Requires calibrating XY stepper gantry homing switches (GRBL / Klipper controller).'
+    ],
+    scalingNotes: 'An off-the-shelf large-format laser engraver XY frame (e.g. 80×80 cm belt gantry without the laser) gives you a ready-made mechanical XY robot for ~€140!',
+    svg: `
+      <svg viewBox="0 0 460 170" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Overhead vacuum gantry table diagram">
+        <rect width="460" height="170" rx="10" fill="#090d14"/>
+        <!-- Overhead Gantry Rail -->
+        <rect x="28" y="20" width="404" height="10" rx="4" fill="#475569" stroke="#c084fc" stroke-width="1.5"/>
+        <rect x="132" y="16" width="44" height="18" rx="4" fill="#1f1635" stroke="#c084fc" stroke-width="1.5"/>
+        <line x1="154" y1="34" x2="154" y2="74" stroke="#cbd5e1" stroke-width="3"/>
+        <path d="M 142 74 L 166 74 L 160 84 L 148 84 Z" fill="#c084fc"/>
+        <text x="230" y="14" text-anchor="middle" fill="#e9d5ff" font-size="8.5" font-weight="700" font-family="monospace">XY BELT GANTRY + SILICONE VACUUM CUP</text>
+        <!-- Backlit Flat Table -->
+        <rect x="34" y="96" width="210" height="22" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+        <ellipse cx="82" cy="94" rx="22" ry="6" fill="#dfb334"/>
+        <ellipse cx="154" cy="94" rx="22" ry="6" fill="#b97a28"/>
+        <ellipse cx="212" cy="94" rx="18" ry="6" fill="#6b3b1e"/>
+        <text x="139" y="111" text-anchor="middle" fill="#bae6fd" font-size="9" font-weight="700">Flat Backlit Inspection Table</text>
+        <!-- Drop Crates -->
+        <rect x="266" y="106" width="52" height="36" rx="6" fill="#0d261f" stroke="#10b981"/>
+        <text x="292" y="128" text-anchor="middle" fill="#6ee7b7" font-size="9.5" font-weight="700">LOT 1</text>
+        <rect x="326" y="106" width="52" height="36" rx="6" fill="#291d0a" stroke="#f59e0b"/>
+        <text x="352" y="128" text-anchor="middle" fill="#fcd34d" font-size="9.5" font-weight="700">LOT 2</text>
+        <rect x="386" y="106" width="52" height="36" rx="6" fill="#2c1014" stroke="#ef4444"/>
+        <text x="412" y="128" text-anchor="middle" fill="#fca5a5" font-size="9.5" font-weight="700">LOT 3</text>
+        <text x="230" y="162" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="monospace">1 Static Multi-Leaf Photo → Zero Singulator → Gentle Vacuum Pick &amp; Drop</text>
+      </svg>
+    `,
+    parts: [
+      { name: 'Raspberry Pi 5 + Pi Camera Module 3 Wide (covers full table)', cost: '~€128', url: 'https://www.amazon.com/s?k=Raspberry+Pi+Camera+Module+3+Wide' },
+      { name: 'Large XY Aluminum Belt Gantry Frame Kit (NEMA 17 + GRBL Controller)', cost: '~€165', url: 'https://www.amazon.com/s?k=CoreXY+Aluminum+Gantry+Frame+NEMA+17+GRBL' },
+      { name: '12V Micro Diaphragm Vacuum Pump + 3-Way Solenoid Release Valve', cost: '~€36', url: 'https://www.amazon.com/s?k=12V+Mini+Vacuum+Pump+Solenoid+Valve+Silicone+Suction+Cup' },
+      { name: 'Soft Silicone Bellows Suction Cups (30mm) + Thin LED Lightbox Panel', cost: '~€58', url: 'https://www.amazon.com/s?k=Silicone+Bellows+Vacuum+Suction+Cup+30mm' }
+    ]
+  },
+  {
+    id: 'modular_multilane',
+    badge: 'Alternative 4 · Built to Scale Big (Cooperative / Barn)',
+    tagColor: '#ef4444',
+    name: 'Setup 5 · Modular Multi-Lane Wide-Belt Line (Jetson / Hailo AI)',
+    tagline: 'One wide-angle Global Shutter camera scans 3 parallel lanes simultaneously on an expandable 1m wide conveyor with modular DIN-rail ejector banks.',
+    estCost: '€950 – €1,450',
+    partCount: '12 industrial modules',
+    throughput: '250 – 400+ leaves/min',
+    fragility: 'Excellent (wide gentle belt + pneumatic/stepper drop chutes)',
+    scalability: 'Industrial (snap on extra lanes or extra Lot 4/5/6 stations without adding cameras)',
+    bestFor: 'Full-scale French tobacco farm / cooperative sorting tons of cured leaves per season.',
+    pros: [
+      'Scales throughput 4×–6× with ONE computer + ONE Global Shutter camera covering 3 parallel lanes!',
+      'Easy to add extra quality grades later (e.g., Lot 1A / 1B / 2 / 3 / Green / Reject) by bolting on another ejector module.',
+      '24V DIN-rail industrial wiring + IP65 dust-sealed enclosure survives dusty curing barns.'
+    ],
+    cons: [
+      'Higher initial budget (~€1k+) and requires 24V industrial enclosure assembly.',
+      'Needs a custom fine-tuned YOLOv8/MobileNet ONNX model exported for Jetson / Hailo-8L.'
+    ],
+    scalingNotes: 'Start with 1 active lane on a 90 cm frame, and simply bolt on Lane 2 & Lane 3 diverter manifolds when harvest volume grows — zero software rewrite required!',
+    svg: `
+      <svg viewBox="0 0 460 170" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Modular multi-lane wide belt diagram">
+        <rect width="460" height="170" rx="10" fill="#090d14"/>
+        <!-- 3 Parallel Lanes (Top-Down View) -->
+        <rect x="20" y="24" width="350" height="114" rx="10" fill="#161b22" stroke="#94a3b8" stroke-width="1.5"/>
+        <line x1="20" y1="62" x2="370" y2="62" stroke="#334155" stroke-dasharray="5 4"/>
+        <line x1="20" y1="100" x2="370" y2="100" stroke="#334155" stroke-dasharray="5 4"/>
+        <text x="52" y="47" fill="#94a3b8" font-size="9" font-family="monospace">LANE 1</text>
+        <text x="52" y="85" fill="#94a3b8" font-size="9" font-family="monospace">LANE 2</text>
+        <text x="52" y="123" fill="#94a3b8" font-size="9" font-family="monospace">LANE 3</text>
+        <!-- Wide Vision Bar -->
+        <rect x="115" y="18" width="24" height="126" rx="5" fill="#172554" stroke="#38bdf8" stroke-width="1.8"/>
+        <text x="127" y="84" text-anchor="middle" fill="#bae6fd" font-size="8.5" font-weight="700" transform="rotate(-90 127 84)">1× WIDE CAM</text>
+        <!-- Modular Ejector Banks -->
+        <rect x="195" y="26" width="20" height="110" rx="4" fill="#0d261f" stroke="#10b981" stroke-width="1.5"/>
+        <text x="205" y="84" text-anchor="middle" fill="#6ee7b7" font-size="8" font-weight="700" transform="rotate(-90 205 84)">LOT 1 BANK</text>
+        <rect x="255" y="26" width="20" height="110" rx="4" fill="#291d0a" stroke="#f59e0b" stroke-width="1.5"/>
+        <text x="265" y="84" text-anchor="middle" fill="#fcd34d" font-size="8" font-weight="700" transform="rotate(-90 265 84)">LOT 2 BANK</text>
+        <rect x="315" y="26" width="20" height="110" rx="4" fill="#2c1014" stroke="#ef4444" stroke-width="1.5"/>
+        <text x="325" y="84" text-anchor="middle" fill="#fca5a5" font-size="8" font-weight="700" transform="rotate(-90 325 84)">LOT 3 BANK</text>
+        <!-- DIN Rail Control Box -->
+        <rect x="382" y="34" width="66" height="94" rx="8" fill="#1e293b" stroke="#ef4444" stroke-width="1.5"/>
+        <text x="415" y="66" text-anchor="middle" fill="#fecaca" font-size="9" font-weight="700">Pi 5 +</text>
+        <text x="415" y="80" text-anchor="middle" fill="#fecaca" font-size="9" font-weight="700">Hailo-8L</text>
+        <text x="415" y="98" text-anchor="middle" fill="#94a3b8" font-size="8" font-family="monospace">24V DIN</text>
+        <text x="415" y="110" text-anchor="middle" fill="#94a3b8" font-size="8" font-family="monospace">IP65 Box</text>
+        <text x="230" y="160" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="monospace">Top-Down View: 3 Parallel Lanes · Snap-On Ejector Banks · 300+ Leaves/Min</text>
+      </svg>
+    `,
+    parts: [
+      { name: 'Raspberry Pi 5 + Official Hailo-8L AI HAT+ (26 TOPS) or Jetson Orin Nano', cost: '~€220', url: 'https://www.amazon.com/s?k=Raspberry+Pi+AI+HAT+Hailo+8L' },
+      { name: 'USB3 Industrial Global Shutter Camera + 6mm Wide C-Mount Lens', cost: '~€145', url: 'https://www.amazon.com/s?k=Global+Shutter+USB+Camera+Industrial+Low+Distortion' },
+      { name: 'IP65 Dust-Proof Control Cabinet + 24V MeanWell DIN-Rail PSU + 16-Ch Relay/MOSFET', cost: '~€180', url: 'https://www.amazon.com/s?k=Mean+Well+24V+DIN+Rail+Power+Supply+IP65+Enclosure' },
+      { name: 'Modular 90cm Wide Belt Frame + 9× Pneumatic Valve Manifold (3 Lanes × 3 Lots)', cost: '~€580', url: 'https://www.amazon.com/s?k=24V+Pneumatic+Solenoid+Valve+Manifold+8+Station' }
+    ]
+  }
+];
+
+export function renderAlternativeSetupsHTML() {
+  const compareRows = ALTERNATIVE_SETUPS.map(
+    (s) => `
+      <tr>
+        <td>
+          <strong>${s.name.replace(/^Setup \d+ · /, '')}</strong>
+          <div class="muted" style="font-size:0.72rem;margin-top:2px;">${s.badge}</div>
+        </td>
+        <td style="white-space:nowrap;font-weight:700;">${s.estCost}</td>
+        <td>${s.partCount}</td>
+        <td>${s.throughput}</td>
+        <td>${s.fragility}</td>
+        <td>${s.scalability}</td>
+      </tr>
+    `
+  ).join('');
+
+  const cards = ALTERNATIVE_SETUPS.map(
+    (s) => `
+      <article class="alt-setup-card" style="border-top: 3px solid ${s.tagColor};">
+        <div class="alt-setup-head">
+          <div>
+            <span class="alt-badge" style="color:${s.tagColor};border-color:${s.tagColor}55;background:${s.tagColor}18;">${s.badge}</span>
+            <h3>${s.name}</h3>
+            <p class="alt-tagline">${s.tagline}</p>
+          </div>
+          <div class="alt-stats-pills">
+            <span class="badge-chip">💰 ${s.estCost}</span>
+            <span class="badge-chip">🧩 ${s.partCount}</span>
+            <span class="badge-chip">⚡ ${s.throughput}</span>
+          </div>
+        </div>
+
+        <div class="alt-setup-body">
+          <div class="alt-svg-wrap">${s.svg}</div>
+
+          <div class="alt-details-col">
+            <div class="alt-best-for"><strong>Best for:</strong> ${s.bestFor}</div>
+            <div class="alt-pros-cons">
+              <div>
+                <span class="pc-title good">✓ Strengths</span>
+                <ul>${s.pros.map((p) => `<li>${p}</li>`).join('')}</ul>
+              </div>
+              <div>
+                <span class="pc-title warn">⚠ Trade-offs</span>
+                <ul>${s.cons.map((c) => `<li>${c}</li>`).join('')}</ul>
+              </div>
+            </div>
+            <div class="alt-scale-note"><strong>Scaling tip:</strong> ${s.scalingNotes}</div>
+          </div>
+        </div>
+
+        <div class="alt-parts-strip">
+          <span class="op-step-tag">Core Hardware Parts &amp; Buy Links:</span>
+          <div class="alt-parts-grid">
+            ${s.parts
+              .map(
+                (p) => `
+              <a class="alt-part-chip" href="${p.url}" target="_blank" rel="noopener noreferrer">
+                <span class="alt-part-name">${p.name}</span>
+                <span class="alt-part-cost">${p.cost} ↗</span>
+              </a>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      </article>
+    `
+  ).join('');
+
+  return `
+    <div class="alt-setups-shell">
+      <div class="guide-card">
+        <h2>5 Tobacco Leaf Sorting Architectures — From Fewest Parts to Full Farm Scale</h2>
+        <p class="muted">
+          Every setup below runs the exact same <strong>LeafSort Vision</strong> AI grading app (Lot 1 / Lot 2 / Lot 3). Pick the mechanical setup that matches your budget, leaf fragility, and seasonal harvest volume.
+        </p>
+        <div class="bom-table-wrap" style="margin-top:10px;">
+          <table class="bom-table">
+            <thead>
+              <tr>
+                <th scope="col">Architecture</th>
+                <th scope="col">Est. Cost</th>
+                <th scope="col">Parts</th>
+                <th scope="col">Throughput</th>
+                <th scope="col">Dry-Leaf Safety</th>
+                <th scope="col">Scalability</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${compareRows}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="alt-cards-stack">
+        ${cards}
+      </div>
+    </div>
+  `;
+}

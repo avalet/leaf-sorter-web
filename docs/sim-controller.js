@@ -11,9 +11,11 @@ import {
 } from './sim-python-eval.js';
 
 import {
+  HARDWARE_BOM,
   renderSetupGuideHTML,
   renderBomHTML,
   renderWiringDiagramHTML,
+  renderAlternativeSetupsHTML,
   generateFullPiServerCode,
   PI_REQUIREMENTS_TXT,
   PI_SYSTEMD_SERVICE
@@ -25,6 +27,7 @@ let initializing = false;
 let activeSubtab = 'lab';
 let activeCodeFile = 'server'; // 'server' | 'requirements' | 'systemd'
 let appliedPythonSource = RECOMMENDED_PYTHON_CODE;
+let inspectedPartId = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -60,7 +63,7 @@ function switchSubtab(subtabName) {
     btn.setAttribute('tabindex', selected ? '0' : '-1');
   });
 
-  ['lab', 'setup', 'bom', 'wiring', 'code'].forEach((name) => {
+  ['lab', 'alternatives', 'setup', 'bom', 'wiring', 'code'].forEach((name) => {
     const panel = $(`subpanel-${name}`);
     if (panel) panel.classList.toggle('hidden', name !== subtabName);
   });
@@ -148,6 +151,11 @@ function renderFullCodeViewer() {
 }
 
 function renderStaticHardwareViews() {
+  const altMount = $('alternativesMount');
+  if (altMount) {
+    altMount.innerHTML = renderAlternativeSetupsHTML();
+  }
+
   const setupMount = $('setupGuideMount');
   if (setupMount) {
     setupMount.innerHTML = renderSetupGuideHTML();
@@ -193,6 +201,108 @@ function renderStaticHardwareViews() {
   }
 
   renderFullCodeViewer();
+  renderPartsExplorer();
+}
+
+function renderPartsExplorer() {
+  const grid = $('partsExplorerGrid');
+  if (!grid) return;
+  const hiSet = sim ? sim.highlightedParts : new Set();
+
+  grid.innerHTML = HARDWARE_BOM.map((part, i) => {
+    const isHi = hiSet.has(part.id);
+    const isSelected = inspectedPartId === part.id;
+    return `
+      <button type="button" class="part-chip-btn ${isHi ? 'highlighted' : ''} ${isSelected ? 'inspected' : ''}" data-part-id="${part.id}">
+        <span class="part-chip-dot" style="background:${part.wireColor || '#38bdf8'};"></span>
+        <span class="part-chip-info">
+          <strong class="part-chip-name">${i + 1}. ${part.shortName}</strong>
+          <small class="part-chip-meta">${part.estCost} · ${part.qty}</small>
+        </span>
+        <span class="part-chip-state">${isHi ? '★ ON' : 'View'}</span>
+      </button>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('[data-part-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const partId = btn.dataset.partId;
+      if (!sim) return;
+      const nowHighlighted = sim.togglePartHighlight(partId);
+      if (nowHighlighted) {
+        showPartInspector(partId);
+      } else if (inspectedPartId === partId) {
+        closePartInspector();
+      }
+      renderPartsExplorer();
+    });
+  });
+}
+
+function showPartInspector(partId) {
+  const card = $('partInspectorCard');
+  const part = HARDWARE_BOM.find((p) => p.id === partId);
+  if (!card || !part) return;
+  inspectedPartId = partId;
+  const isHi = sim ? sim.highlightedParts.has(partId) : false;
+
+  card.classList.remove('hidden');
+  card.innerHTML = `
+    <div class="part-insp-head">
+      <div class="part-insp-title-block">
+        <div class="part-insp-badges">
+          <span class="badge-chip" style="border:1px solid ${part.wireColor}66;color:${part.wireColor};">${part.category}</span>
+          <span class="badge-chip">Est. ${part.estCost}</span>
+          <span class="badge-chip">Qty: ${part.qty}</span>
+        </div>
+        <h3>${part.model}</h3>
+      </div>
+      <button type="button" class="mini-inline-btn" id="btnCloseInspector" aria-label="Close part details">✕</button>
+    </div>
+    <p class="part-insp-role"><strong>Function:</strong> ${part.role}</p>
+    <p class="part-insp-pins"><strong>Wiring / Interface:</strong> <code>${part.pins}</code></p>
+    <div class="part-insp-actions">
+      <a class="buy-link amazon" href="${part.amazonUrl}" target="_blank" rel="noopener noreferrer">🛒 Buy on Amazon ↗</a>
+      <a class="buy-link vendor" href="${part.vendorUrl}" target="_blank" rel="noopener noreferrer">${part.vendorLabel} ↗</a>
+      <button type="button" class="mini-inline-btn" id="btnFocusPart">🎯 Focus 3D View</button>
+      <button type="button" class="mini-inline-btn" id="btnTogglePartHi">${isHi ? '★ Unhighlight' : '☆ Highlight'}</button>
+    </div>
+  `;
+
+  $('btnCloseInspector')?.addEventListener('click', () => closePartInspector());
+  $('btnFocusPart')?.addEventListener('click', () => {
+    if (sim && part.cameraFocus) {
+      sim.focusCameraTo(part.cameraFocus.pos, part.cameraFocus.target);
+    }
+  });
+  $('btnTogglePartHi')?.addEventListener('click', () => {
+    if (!sim) return;
+    sim.togglePartHighlight(partId);
+    showPartInspector(partId);
+    renderPartsExplorer();
+  });
+}
+
+function closePartInspector() {
+  inspectedPartId = null;
+  const card = $('partInspectorCard');
+  if (card) card.classList.add('hidden');
+  renderPartsExplorer();
+}
+
+function updateSignalTicker(evt) {
+  const txt = $('signalText');
+  const dot = $('signalDot');
+  const box = $('signalTicker');
+  if (!txt || !dot || !evt) return;
+  txt.textContent = evt.label;
+  dot.style.background = evt.color || '#38bdf8';
+  dot.style.boxShadow = `0 0 10px ${evt.color || '#38bdf8'}`;
+  if (box) {
+    box.classList.add('pulse-flash');
+    clearTimeout(box._t);
+    box._t = setTimeout(() => box.classList.remove('pulse-flash'), 260);
+  }
 }
 
 function updateUIState(s) {
@@ -375,12 +485,45 @@ function wireLabControls() {
   });
 
   // Camera presets
-  const camBtns = document.querySelectorAll('.cam-btn');
+  const camBtns = document.querySelectorAll('.cam-btn[data-cam]');
   camBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       camBtns.forEach((b) => b.classList.toggle('active', b === btn));
       sim?.setCameraPreset(btn.dataset.cam);
     });
+  });
+
+  // 3D Wires & Isolate Dim toggles
+  $('btnToggleWires')?.addEventListener('click', (e) => {
+    if (!sim) return;
+    const next = !sim.wiresVisible;
+    sim.setWiresVisible(next);
+    e.currentTarget.classList.toggle('toggle-on', next);
+    notify(next ? '3D Wires & Signal Pulses ON' : '3D Wires hidden');
+  });
+
+  $('btnToggleXray')?.addEventListener('click', (e) => {
+    if (!sim) return;
+    const next = !sim.xrayDim;
+    sim.setXRayDim(next);
+    e.currentTarget.classList.toggle('toggle-on', next);
+    notify(next ? 'Isolate Mode ON (non-highlighted parts dimmed)' : 'Isolate Mode OFF');
+  });
+
+  // Parts Explorer bulk highlight buttons
+  $('btnHighlightAll')?.addEventListener('click', () => {
+    if (!sim) return;
+    sim.highlightAllParts();
+    renderPartsExplorer();
+    notify('Highlighted all 12 BOM parts in 3D');
+  });
+
+  $('btnClearHighlights')?.addEventListener('click', () => {
+    if (!sim) return;
+    sim.clearPartHighlights();
+    closePartInspector();
+    renderPartsExplorer();
+    notify('Cleared all 3D part highlights');
   });
 
   // Pour crate buttons (Learning Lot 1/2/3 & Sorting Mixed)
@@ -463,7 +606,8 @@ function wireLabControls() {
       document.querySelectorAll('[data-code-preset]').forEach((b) => b.classList.toggle('active', b === btn));
       editor.value = snippet;
       applyEditorCode(false);
-      notify(`Loaded code experiment: ${btn.textContent.trim()}`);
+      const label = btn.querySelector('strong')?.textContent?.trim() || btn.textContent.trim();
+      notify(`Loaded controller: ${label}`);
     });
   });
 
@@ -482,13 +626,25 @@ async function ensureSimInitialized() {
 
   const mount = $('simCanvasMount');
   const pipCanvas = $('pipCanvas');
-  const defaultHint = 'Drag to orbit · Scroll to zoom · Click any 3D box slot to place, swap, or empty';
+  const defaultHint = 'Drag to orbit · Click any 3D hardware part for price & buy link · Click boxes to swap';
 
   try {
     const { LeafSorter3D } = await import('./sim-3d.js');
     sim = new LeafSorter3D(mount, pipCanvas, {
       onStateChange: updateUIState,
       onLog: appendConsoleLog,
+      onSignalEvent: updateSignalTicker,
+      onPartClick3D: (partId) => {
+        if (!sim) return;
+        const nowHi = sim.togglePartHighlight(partId);
+        if (nowHi) {
+          showPartInspector(partId);
+        } else if (inspectedPartId === partId) {
+          // Keep inspector open if clicking directly in 3D, or toggle cleanly
+          closePartInspector();
+        }
+        renderPartsExplorer();
+      },
       onPipUpdate: (label, meta, cssClass) => {
         const vEl = $('pipVerdict');
         const mEl = $('pipMeta');
