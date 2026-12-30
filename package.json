@@ -1,0 +1,13 @@
+{
+  "name": "leaf-sorter-web",
+  "version": "1.0.0",
+  "description": "Mobile web-based object recognizer & Lot 1/2/3 tobacco leaf grading prototype",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "selfsigned": "^2.4.1"
+  }
+}

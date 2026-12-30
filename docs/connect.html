@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Connect Your Phone — LeafSort Vision</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0b0f14;
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      max-width: 480px;
+      width: 100%;
+      background: #141a22;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 18px;
+      padding: 26px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.4rem; }
+    p.sub { margin: 0 0 20px; color: #94a3b8; font-size: 0.9rem; }
+    .qr-wrap {
+      background: #fff;
+      display: inline-block;
+      padding: 12px;
+      border-radius: 14px;
+      margin-bottom: 16px;
+    }
+    .qr-wrap img { display: block; width: 220px; height: 220px; }
+    .url-box {
+      display: block;
+      background: #0b0f14;
+      border: 1px solid rgba(245,158,11,0.4);
+      color: #fde68a;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.95rem;
+      text-decoration: none;
+      margin-bottom: 18px;
+      word-break: break-all;
+    }
+    .steps {
+      text-align: left;
+      background: #1c2430;
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 0.84rem;
+      line-height: 1.55;
+      color: #cbd5e1;
+    }
+    .steps strong { color: #f8fafc; }
+    .steps ol { margin: 6px 0 0; padding-left: 18px; }
+    .pc-link {
+      display: inline-block;
+      margin-top: 16px;
+      color: #94a3b8;
+      font-size: 0.84rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>📱 Open on Your Phone</h1>
+    <p class="sub">Make sure your phone is on the same Wi-Fi as this PC, then scan the QR code:</p>
+    <div class="qr-wrap">
+      <img id="qrImg" alt="QR Code" />
+    </div>
+    <a class="url-box" id="httpsLink" href="#">Loading…</a>
+    <div class="steps">
+      <strong>First-time HTTPS step (required for phone camera):</strong>
+      <ol>
+        <li>Your phone will show a local certificate warning (normal for a local PC server).</li>
+        <li><strong>iPhone (Safari):</strong> tap <em>Show Details → visit this website</em>.</li>
+        <li><strong>Android (Chrome):</strong> tap <em>Advanced → Proceed</em>.</li>
+        <li>Tap <strong>Allow</strong> when asked for camera access.</li>
+      </ol>
+    </div>
+    <a class="pc-link" id="pcLink" href="/">Or open directly on this PC →</a>
+  </div>
+
+  <script>
+    fetch('/api/info')
+      .then((r) => r.json())
+      .then((info) => {
+        document.getElementById('qrImg').src = info.qrDataUrl;
+        const link = document.getElementById('httpsLink');
+        link.textContent = info.httpsUrl;
+        link.href = info.httpsUrl;
+        document.getElementById('pcLink').href = info.localhostUrl;
+      });
+  </script>
+</body>
+</html>

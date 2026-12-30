@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1117" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>LeafSort Vision — Mobile Object &amp; Lot Recognizer</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <!-- TensorFlow.js & Pre-trained Models (run 100% on-device in browser) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/knn-classifier@1.2.6/dist/knn-classifier.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-dot" id="modelStatusDot" title="Model status"></span>
+        <div>
+          <h1>LeafSort Vision</h1>
+          <span class="subtitle" id="statusText">Loading on-device AI…</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button class="icon-btn" id="btnFlipCamera" title="Switch Front / Back Camera" aria-label="Switch camera">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>
+            <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/>
+            <circle cx="12" cy="12" r="3"/>
+            <path d="m18 22-3-3 3-3"/>
+            <path d="m6 2 3 3-3 3"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="btnTorch" title="Toggle Flashlight" aria-label="Toggle flashlight" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="btnSound" title="Audio & Haptic Feedback" aria-label="Toggle sound feedback">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="btnShare" title="Share / Copy App Link" aria-label="Share app link">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18" cy="5" r="3"/>
+            <circle cx="6" cy="12" r="3"/>
+            <circle cx="18" cy="19" r="3"/>
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
+            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode Switcher -->
+    <nav class="mode-tabs" role="tablist">
+      <button class="mode-tab active" data-mode="sorter" role="tab" aria-selected="true">
+        Lot 1 / 2 / 3 Sorter
+      </button>
+      <button class="mode-tab" data-mode="instant" role="tab" aria-selected="false">
+        Instant Scan (Zero Training)
+      </button>
+    </nav>
+
+    <!-- HTTPS Warning (shown only if insecure context) -->
+    <div class="alert-banner hidden" id="httpsWarning">
+      <strong>Camera blocked (HTTP):</strong> Mobile browsers require <strong>HTTPS</strong> for camera access. Open the <code>https://</code> link from the QR Connect page, or use the photo upload button below.
+    </div>
+
+    <!-- Live Camera Stage -->
+    <section class="camera-stage" id="cameraStage">
+      <video id="video" autoplay playsinline muted></video>
+      <img id="uploadedImage" class="hidden" alt="Uploaded test frame" />
+      <canvas id="overlayCanvas"></canvas>
+      <!-- Hidden 224x224 canvas for clean center-crop inference + surface color metrics -->
+      <canvas id="cropCanvas" width="224" height="224" class="hidden"></canvas>
+
+      <!-- Center Target Reticle (Lot Sorter mode) -->
+      <div class="reticle" id="reticle">
+        <span class="corner tl"></span>
+        <span class="corner tr"></span>
+        <span class="corner bl"></span>
+        <span class="corner br"></span>
+        <span class="reticle-hint" id="reticleHint">Center item inside frame</span>
+      </div>
+
+      <!-- Top HUD Verdict Pill -->
+      <div class="hud-top">
+        <div class="verdict-pill" id="verdictPill">
+          <span class="verdict-badge" id="verdictBadge">READY</span>
+          <span class="verdict-label" id="verdictLabel">Add samples below</span>
+          <span class="verdict-conf" id="verdictConf">--%</span>
+        </div>
+
+        <div class="surface-chip" id="surfaceChip" title="Center crop average color & uniformity">
+          <span class="color-swatch" id="colorSwatch"></span>
+          <span id="surfaceMetrics">Uniformity --%</span>
+        </div>
+      </div>
+
+      <!-- Floating Camera Controls -->
+      <div class="hud-bottom">
+        <label class="mini-pill upload-btn" title="Test using a photo from gallery">
+          <input type="file" id="fileInput" accept="image/*" hidden />
+          <span>📷 Photo</span>
+        </label>
+        <button class="mini-pill hidden" id="btnResumeCamera">▶ Live Camera</button>
+        <button class="mini-pill" id="btnPause">⏸ Freeze</button>
+      </div>
+
+      <!-- Loading Overlay -->
+      <div class="loading-overlay" id="loadingOverlay">
+        <div class="spinner"></div>
+        <p id="loadingMessage">Starting camera &amp; loading MobileNet…</p>
+        <button class="primary-btn hidden" id="btnStartCamera">Enable Camera</button>
+      </div>
+    </section>
+
+    <!-- MODE 1: LOT 1 / 2 / 3 CUSTOM SORTER -->
+    <main class="control-deck" id="sorterPanel">
+      <!-- Quick Test Presets -->
+      <div class="preset-row">
+        <span class="preset-label">Test Preset:</span>
+        <div class="preset-pills">
+          <button class="preset-pill active" data-preset="tobacco">🌿 Tobacco Lots</button>
+          <button class="preset-pill" data-preset="paper">📄 Paper Test</button>
+          <button class="preset-pill" data-preset="fruit">🍎 Fruit / Leaves</button>
+          <button class="preset-pill" data-preset="hand">✋ Hand Test</button>
+        </div>
+      </div>
+
+      <!-- Class Cards -->
+      <div class="lot-grid" id="lotGrid">
+        <!-- Populated dynamically from JS -->
+      </div>
+
+      <!-- Tally & Model Storage Bar -->
+      <div class="footer-bar">
+        <div class="tally-group">
+          <button class="tally-btn" id="btnCountCurrent" title="Log current detected lot to session counter">
+            + Log Detected
+          </button>
+          <span class="tally-readout" id="tallyReadout">L1: 0 · L2: 0 · L3: 0</span>
+        </div>
+        <div class="storage-group">
+          <button class="ghost-btn" id="btnSaveLocal" title="Save trained model in browser">Save</button>
+          <button class="ghost-btn" id="btnExportJson" title="Export model as JSON file">Export</button>
+          <label class="ghost-btn" title="Import previously exported JSON model">
+            Import
+            <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
+          </label>
+          <button class="ghost-btn danger" id="btnResetAll" title="Clear all samples">Reset</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- MODE 2: INSTANT RECOGNIZER (ZERO TRAINING) -->
+    <main class="control-deck hidden" id="instantPanel">
+      <div class="instant-section">
+        <div class="section-header">
+          <h2>Detected Objects (Live Boxes)</h2>
+          <span class="badge-chip" id="cocoStatusBadge">Loading…</span>
+        </div>
+        <div class="chip-list" id="detectedObjectsList">
+          <span class="muted">Point camera at cups, bottles, phones, plants, fruit, people…</span>
+        </div>
+      </div>
+
+      <div class="instant-section">
+        <div class="section-header">
+          <h2>Top Visual Classifications (1,000+ classes)</h2>
+          <span class="badge-chip">MobileNet v2</span>
+        </div>
+        <div class="prediction-bars" id="imagenetPredictions">
+          <div class="muted">Analyzing camera feed…</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Toast Notification -->
+    <div class="toast hidden" id="toast"></div>
+  </div>
+</body>
+</html>
