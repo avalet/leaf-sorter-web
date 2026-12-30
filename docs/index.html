@@ -258,6 +258,18 @@
 
         <!-- SUB-VIEW 1: INTERACTIVE 3D SIMULATION + OPERATOR CONTROLS + LIVE CODE -->
         <div class="sim-subpanel" id="subpanel-lab" role="tabpanel" aria-labelledby="subtab-lab">
+          <!-- 5-Architecture 3D Setup Switcher -->
+          <div class="setup-switcher-bar" role="group" aria-label="Choose 3D sorting machine architecture">
+            <span class="setup-switcher-lbl">3D Machine Setup:</span>
+            <div class="setup-switcher-pills">
+              <button type="button" class="setup-pill active" data-sim-setup="baseline_conveyor">1. Servo Belt (Default)</button>
+              <button type="button" class="setup-pill" data-sim-setup="gravity_chute">2. Gravity Chute (7 Parts)</button>
+              <button type="button" class="setup-pill" data-sim-setup="pneumatic_airjet">3. Pneumatic Air-Jet</button>
+              <button type="button" class="setup-pill" data-sim-setup="vacuum_gantry">4. Vacuum Gantry Table</button>
+              <button type="button" class="setup-pill" data-sim-setup="modular_multilane">5. 3-Lane Wide-Belt</button>
+            </div>
+          </div>
+
           <!-- Process Mode & Top Bar -->
           <div class="sim-toolbar">
             <div class="process-switcher" role="group" aria-label="Process stage">
@@ -370,8 +382,8 @@
               <div class="parts-explorer-card" id="partsExplorerCard">
                 <div class="deck-header">
                   <div>
-                    <h2>3D Hardware Parts Explorer (12 Parts to Buy)</h2>
-                    <span class="muted">Click any part below (or directly in 3D) to highlight/unhighlight &amp; view price, function &amp; buy link</span>
+                    <h2 id="partsExplorerTitle">3D Hardware Parts Explorer (12 Parts to Buy)</h2>
+                    <span class="muted">Click any part below (or directly in 3D) to highlight/unhighlight &amp; see real photo, price, function &amp; buy link</span>
                   </div>
                   <div class="explorer-actions">
                     <button type="button" class="mini-inline-btn" id="btnHighlightAll">Highlight All</button>

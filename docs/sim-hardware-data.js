@@ -296,7 +296,10 @@ export function renderBomHTML() {
   const rows = HARDWARE_BOM.map(
     (item) => `
       <tr>
-        <td><span class="badge-chip">${item.category}</span></td>
+        <td>
+          ${item.imageUrl ? `<img class="bom-thumb" src="${item.imageUrl}" alt="${item.shortName}" loading="lazy" />` : ''}
+          <span class="badge-chip">${item.category}</span>
+        </td>
         <td>
           <span class="bom-model">${item.model}</span>
           <span class="bom-note">${item.role}</span>
@@ -1142,6 +1145,7 @@ export function renderAlternativeSetupsHTML() {
             <span class="badge-chip">💰 ${s.estCost}</span>
             <span class="badge-chip">🧩 ${s.partCount}</span>
             <span class="badge-chip">⚡ ${s.throughput}</span>
+            <button type="button" class="sim-action-btn primary" data-launch-setup="${s.id}">▶ Open 3D Simulation</button>
           </div>
         </div>
 

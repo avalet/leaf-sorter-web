@@ -225,6 +225,19 @@ export class LeafSorter3D {
     this._animate(this._lastRafTs);
   }
 
+  dispose() {
+    this.disposed = true;
+    if (this._rafId) cancelAnimationFrame(this._rafId);
+    if (this._resizeObs) this._resizeObs.disconnect();
+    if (this.controls) this.controls.dispose();
+    if (this.renderer) {
+      this.renderer.dispose();
+      if (this.renderer.domElement && this.renderer.domElement.parentNode) {
+        this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+      }
+    }
+  }
+
   /* ------------------------------------------------------------------------
      3D SCENE CONSTRUCTION
      ------------------------------------------------------------------------ */

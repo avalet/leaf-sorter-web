@@ -21,13 +21,21 @@ import {
   PI_SYSTEMD_SERVICE
 } from './sim-hardware-data.js';
 
+import { ALT_SETUP_META } from './sim-setups-data.js';
+
 let sim = null;
+let activeSetupId = 'baseline_conveyor';
 let initialized = false;
 let initializing = false;
 let activeSubtab = 'lab';
 let activeCodeFile = 'server'; // 'server' | 'requirements' | 'systemd'
 let appliedPythonSource = RECOMMENDED_PYTHON_CODE;
 let inspectedPartId = null;
+
+function getActiveBomList() {
+  if (activeSetupId === 'baseline_conveyor') return HARDWARE_BOM;
+  return ALT_SETUP_META[activeSetupId]?.bom || HARDWARE_BOM;
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -154,6 +162,13 @@ function renderStaticHardwareViews() {
   const altMount = $('alternativesMount');
   if (altMount) {
     altMount.innerHTML = renderAlternativeSetupsHTML();
+    altMount.querySelectorAll('[data-launch-setup]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const setupId = btn.dataset.launchSetup;
+        switchSubtab('lab');
+        switch3DSetup(setupId);
+      });
+    });
   }
 
   const setupMount = $('setupGuideMount');
@@ -206,15 +221,26 @@ function renderStaticHardwareViews() {
 
 function renderPartsExplorer() {
   const grid = $('partsExplorerGrid');
+  const titleEl = $('partsExplorerTitle');
   if (!grid) return;
+  const bomList = getActiveBomList();
   const hiSet = sim ? sim.highlightedParts : new Set();
 
-  grid.innerHTML = HARDWARE_BOM.map((part, i) => {
+  if (titleEl) {
+    const meta = ALT_SETUP_META[activeSetupId];
+    titleEl.textContent = `3D Hardware Parts Explorer — ${meta ? meta.shortLabel : 'Setup 1'} (${bomList.length} Parts to Buy)`;
+  }
+
+  grid.innerHTML = bomList.map((part, i) => {
     const isHi = hiSet.has(part.id);
     const isSelected = inspectedPartId === part.id;
     return `
       <button type="button" class="part-chip-btn ${isHi ? 'highlighted' : ''} ${isSelected ? 'inspected' : ''}" data-part-id="${part.id}">
-        <span class="part-chip-dot" style="background:${part.wireColor || '#38bdf8'};"></span>
+        ${
+          part.imageUrl
+            ? `<img class="part-chip-thumb" src="${part.imageUrl}" alt="${part.shortName}" loading="lazy" />`
+            : `<span class="part-chip-dot" style="background:${part.wireColor || '#38bdf8'};"></span>`
+        }
         <span class="part-chip-info">
           <strong class="part-chip-name">${i + 1}. ${part.shortName}</strong>
           <small class="part-chip-meta">${part.estCost} · ${part.qty}</small>
@@ -241,31 +267,40 @@ function renderPartsExplorer() {
 
 function showPartInspector(partId) {
   const card = $('partInspectorCard');
-  const part = HARDWARE_BOM.find((p) => p.id === partId);
+  const part = getActiveBomList().find((p) => p.id === partId);
   if (!card || !part) return;
   inspectedPartId = partId;
   const isHi = sim ? sim.highlightedParts.has(partId) : false;
 
   card.classList.remove('hidden');
   card.innerHTML = `
-    <div class="part-insp-head">
-      <div class="part-insp-title-block">
-        <div class="part-insp-badges">
-          <span class="badge-chip" style="border:1px solid ${part.wireColor}66;color:${part.wireColor};">${part.category}</span>
-          <span class="badge-chip">Est. ${part.estCost}</span>
-          <span class="badge-chip">Qty: ${part.qty}</span>
+    <div class="part-insp-layout">
+      ${
+        part.imageUrl
+          ? `<div class="part-insp-photo-wrap"><img class="part-insp-photo" src="${part.imageUrl}" alt="${part.model}" /></div>`
+          : ''
+      }
+      <div class="part-insp-body">
+        <div class="part-insp-head">
+          <div class="part-insp-title-block">
+            <div class="part-insp-badges">
+              <span class="badge-chip" style="border:1px solid ${part.wireColor}66;color:${part.wireColor};">${part.category}</span>
+              <span class="badge-chip">Est. ${part.estCost}</span>
+              <span class="badge-chip">Qty: ${part.qty}</span>
+            </div>
+            <h3>${part.model}</h3>
+          </div>
+          <button type="button" class="mini-inline-btn" id="btnCloseInspector" aria-label="Close part details">✕</button>
         </div>
-        <h3>${part.model}</h3>
+        <p class="part-insp-role"><strong>Function:</strong> ${part.role}</p>
+        <p class="part-insp-pins"><strong>Wiring / Interface:</strong> <code>${part.pins}</code></p>
+        <div class="part-insp-actions">
+          <a class="buy-link amazon" href="${part.amazonUrl}" target="_blank" rel="noopener noreferrer">🛒 Buy on Amazon ↗</a>
+          <a class="buy-link vendor" href="${part.vendorUrl}" target="_blank" rel="noopener noreferrer">${part.vendorLabel} ↗</a>
+          <button type="button" class="mini-inline-btn" id="btnFocusPart">🎯 Focus 3D View</button>
+          <button type="button" class="mini-inline-btn" id="btnTogglePartHi">${isHi ? '★ Unhighlight' : '☆ Highlight'}</button>
+        </div>
       </div>
-      <button type="button" class="mini-inline-btn" id="btnCloseInspector" aria-label="Close part details">✕</button>
-    </div>
-    <p class="part-insp-role"><strong>Function:</strong> ${part.role}</p>
-    <p class="part-insp-pins"><strong>Wiring / Interface:</strong> <code>${part.pins}</code></p>
-    <div class="part-insp-actions">
-      <a class="buy-link amazon" href="${part.amazonUrl}" target="_blank" rel="noopener noreferrer">🛒 Buy on Amazon ↗</a>
-      <a class="buy-link vendor" href="${part.vendorUrl}" target="_blank" rel="noopener noreferrer">${part.vendorLabel} ↗</a>
-      <button type="button" class="mini-inline-btn" id="btnFocusPart">🎯 Focus 3D View</button>
-      <button type="button" class="mini-inline-btn" id="btnTogglePartHi">${isHi ? '★ Unhighlight' : '☆ Highlight'}</button>
     </div>
   `;
 
@@ -453,6 +488,13 @@ function applyEditorCode(showFeedback = true) {
 }
 
 function wireLabControls() {
+  // 5-Setup 3D Switcher pills
+  document.querySelectorAll('[data-sim-setup]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switch3DSetup(btn.dataset.simSetup);
+    });
+  });
+
   // Sub-tabs with click + keyboard Left/Right/Home/End navigation
   const subtabs = Array.from(document.querySelectorAll('.sim-subtab'));
   subtabs.forEach((btn, idx) => {
@@ -617,6 +659,106 @@ function wireLabControls() {
   });
 }
 
+function makeSimCallbacks() {
+  const defaultHint = 'Drag to orbit · Click any 3D hardware part for photo, price & buy link · Click boxes to swap';
+  return {
+    onStateChange: updateUIState,
+    onLog: appendConsoleLog,
+    onSignalEvent: updateSignalTicker,
+    onPartClick3D: (partId) => {
+      if (!sim) return;
+      const nowHi = sim.togglePartHighlight(partId);
+      if (nowHi) showPartInspector(partId);
+      else if (inspectedPartId === partId) closePartInspector();
+      renderPartsExplorer();
+    },
+    onPipUpdate: (label, meta, cssClass) => {
+      const vEl = $('pipVerdict');
+      const mEl = $('pipMeta');
+      const dot = $('pipDot');
+      if (vEl) {
+        vEl.textContent = label;
+        vEl.className = `pip-verdict ${cssClass || ''}`;
+      }
+      if (mEl) mEl.textContent = meta;
+      if (dot) {
+        dot.classList.add('flash');
+        clearTimeout(dot._t);
+        dot._t = setTimeout(() => dot.classList.remove('flash'), 160);
+      }
+    },
+    onHoverHint: (hintText) => {
+      const hEl = $('viewportHint');
+      if (hEl) hEl.textContent = hintText || defaultHint;
+    },
+    onBoxClick3D: (slotKey) => {
+      if (!sim) return;
+      const box = sim.boxes[slotKey];
+      if (!box) return;
+      if (!box.present) {
+        sim.toggleBoxPresence(slotKey);
+        notify(`Placed ${slotKey.toUpperCase()} box`);
+      } else if (box.leaves.length > 0) {
+        sim.emptyBox(slotKey);
+        notify(`Emptied ${slotKey.toUpperCase()} box`);
+      } else {
+        sim.toggleBoxPresence(slotKey);
+        notify(`Removed ${slotKey.toUpperCase()} box (test spill!)`);
+      }
+    },
+    onHopperClick3D: () => {
+      if (!sim) return;
+      const crate = sim.processMode === 'learning' ? sim.trainTarget : 'mixed';
+      sim.loadCrate(crate);
+      notify(`Loaded ${crate.toUpperCase()} leaves into ${ALT_SETUP_META[activeSetupId]?.shortLabel || 'Sorter'}`);
+    }
+  };
+}
+
+async function switch3DSetup(setupId) {
+  if (!ALT_SETUP_META[setupId]) return;
+  if (sim && activeSetupId === setupId) return;
+
+  activeSetupId = setupId;
+  document.querySelectorAll('[data-sim-setup]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.simSetup === setupId);
+  });
+  document.querySelectorAll('.cam-btn[data-cam]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.cam === 'overview');
+  });
+  closePartInspector();
+
+  const mount = $('simCanvasMount');
+  const pipCanvas = $('pipCanvas');
+  if (sim && typeof sim.dispose === 'function') {
+    sim.dispose();
+    sim = null;
+  }
+  if (mount) {
+    mount.innerHTML = `<div class="sim-loading-state"><div class="spinner"></div><p>Loading ${ALT_SETUP_META[setupId].title}…</p></div>`;
+  }
+
+  try {
+    if (setupId === 'baseline_conveyor') {
+      const { LeafSorter3D } = await import('./sim-3d.js');
+      sim = new LeafSorter3D(mount, pipCanvas, makeSimCallbacks());
+    } else {
+      const { AltSetup3DEngine } = await import('./sim-alt-3d.js');
+      sim = new AltSetup3DEngine(setupId, mount, pipCanvas, makeSimCallbacks());
+    }
+    await sim.init();
+    applyEditorCode(false);
+    renderPartsExplorer();
+    appendConsoleLog(`[3D] Switched 3D rig -> ${ALT_SETUP_META[setupId].title}`, 'ws');
+    notify(`3D Simulator switched: ${ALT_SETUP_META[setupId].shortLabel}`);
+  } catch (err) {
+    console.error('Failed to switch 3D setup:', err);
+    if (mount) {
+      mount.innerHTML = `<div class="sim-loading-state"><p>Could not load 3D setup: ${err.message}</p></div>`;
+    }
+  }
+}
+
 async function ensureSimInitialized() {
   if (initialized || initializing) return;
   initializing = true;
@@ -626,69 +768,14 @@ async function ensureSimInitialized() {
 
   const mount = $('simCanvasMount');
   const pipCanvas = $('pipCanvas');
-  const defaultHint = 'Drag to orbit · Click any 3D hardware part for price & buy link · Click boxes to swap';
 
   try {
     const { LeafSorter3D } = await import('./sim-3d.js');
-    sim = new LeafSorter3D(mount, pipCanvas, {
-      onStateChange: updateUIState,
-      onLog: appendConsoleLog,
-      onSignalEvent: updateSignalTicker,
-      onPartClick3D: (partId) => {
-        if (!sim) return;
-        const nowHi = sim.togglePartHighlight(partId);
-        if (nowHi) {
-          showPartInspector(partId);
-        } else if (inspectedPartId === partId) {
-          // Keep inspector open if clicking directly in 3D, or toggle cleanly
-          closePartInspector();
-        }
-        renderPartsExplorer();
-      },
-      onPipUpdate: (label, meta, cssClass) => {
-        const vEl = $('pipVerdict');
-        const mEl = $('pipMeta');
-        const dot = $('pipDot');
-        if (vEl) {
-          vEl.textContent = label;
-          vEl.className = `pip-verdict ${cssClass || ''}`;
-        }
-        if (mEl) mEl.textContent = meta;
-        if (dot) {
-          dot.classList.add('flash');
-          clearTimeout(dot._t);
-          dot._t = setTimeout(() => dot.classList.remove('flash'), 160);
-        }
-      },
-      onHoverHint: (hintText) => {
-        const hEl = $('viewportHint');
-        if (hEl) hEl.textContent = hintText || defaultHint;
-      },
-      onBoxClick3D: (slotKey) => {
-        if (!sim) return;
-        const box = sim.boxes[slotKey];
-        if (!box) return;
-        if (!box.present) {
-          sim.toggleBoxPresence(slotKey);
-          notify(`Placed ${slotKey.toUpperCase()} box`);
-        } else if (box.leaves.length > 0) {
-          sim.emptyBox(slotKey);
-          notify(`Emptied ${slotKey.toUpperCase()} box`);
-        } else {
-          sim.toggleBoxPresence(slotKey);
-          notify(`Removed ${slotKey.toUpperCase()} box (test spill!)`);
-        }
-      },
-      onHopperClick3D: () => {
-        if (!sim) return;
-        const crate = sim.processMode === 'learning' ? sim.trainTarget : 'mixed';
-        sim.loadCrate(crate);
-        notify(`Poured ${crate.toUpperCase()} crate into singulator hopper`);
-      }
-    });
+    sim = new LeafSorter3D(mount, pipCanvas, makeSimCallbacks());
 
     await sim.init();
     applyEditorCode(false);
+    renderPartsExplorer();
     appendConsoleLog('[SYS] Raspberry Pi 5 WebSocket Bridge READY on ws://localhost:8765', 'ws');
     appendConsoleLog('[TIP] Phase 1: Click "Pour Lot 1 Crate" to scan golden leaves into LeafSort Vision AI.', 'ok');
     initialized = true;
